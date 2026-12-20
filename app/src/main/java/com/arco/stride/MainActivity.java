@@ -249,7 +249,14 @@ public class MainActivity extends Activity {
 
         /** One detent of the month ruler: the system's own picker tick (follows the phone's touch-vibration setting). */
         @JavascriptInterface public void tick() {
-            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));
+            int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
+        }
+
+        /** A notch on the ruler (start of a week or month, today): firmer, like a compass passing a cardinal mark. */
+        @JavascriptInterface public void tickStrong() {
+            int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
         }
 
         @JavascriptInterface public void openBatteryGuide() {
