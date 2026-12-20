@@ -152,7 +152,8 @@
     $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
     const len = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     $('#dayName').textContent = DAYF[d.getDay()];
-    $('#dateLabel').textContent = `${MONF[d.getMonth()]}, day ${d.getDate()} of ${len}`;
+    $('#dateLabel').innerHTML = `<span class="dl-mon">${MONF[d.getMonth()]}</span><span class="dl-day">${d.getDate()}</span><span class="dl-of">/${len}</span>`;
+    $('#dateLabel').setAttribute('aria-label', `${MONF[d.getMonth()]}, day ${d.getDate()} of ${len}`);
     renderMonthDial();
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
@@ -185,8 +186,6 @@
       const y1 = now ? 2 : n % 7 === 1 ? 8 : 11;
       h += `<line class="${cls}" x1="${x}" y1="${y1}" x2="${x}" y2="22"/>`;
     }
-    const tx = 1 + (t.getDate() - 1) * gap, anchor = tx < 20 ? 'start' : tx > W - 20 ? 'end' : 'middle';
-    h += `<text x="${tx}" y="38" text-anchor="${anchor}">${t.getDate()}</text>`;
     el.innerHTML = h;
   }
   addEventListener('resize', () => renderMonthDial());
