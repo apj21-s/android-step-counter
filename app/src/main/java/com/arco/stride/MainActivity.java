@@ -31,6 +31,9 @@ public class MainActivity extends Activity {
     private static final int ASK_ACTIVITY = 1, ASK_HEALTH = 2;
     private WebView web;
     private FrameLayout root;
+    /** Opening: Android's splash stays up until the page has drawn the same feet in the same spot. */
+    private volatile boolean pageReady;
+    private volatile float splashY = -1;
 
     /** Answers from Android's installer: show its "Update?" prompt, or report why it failed. */
     private final BroadcastReceiver installStatus = new BroadcastReceiver() {
@@ -62,6 +65,21 @@ public class MainActivity extends Activity {
         applyBackground();
         root.addView(web);
         setContentView(root);
+        // where Android's splash icon sits (centre of the screen), in page pixels from the top of the WebView
+        web.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            splashY = (v.getRootView().getHeight() / 2f - at[1]) / getResources().getDisplayMetrics().density;
+        });
+        final long shownAt = android.os.SystemClock.uptimeMillis();
+        final android.view.View content = findViewById(android.R.id.content);
+        content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (!pageReady && android.os.SystemClock.uptimeMillis() - shownAt < 1500) return false;
+                content.getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+        });
         if (Build.VERSION.SDK_INT >= 35) {           // Android 15+ draws edge to edge: keep content off the bars
             root.setOnApplyWindowInsetsListener((v, in) -> {
                 // the keyboard counts too, so a focused text box is never hidden behind it
@@ -295,6 +313,9 @@ public class MainActivity extends Activity {
             int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
             runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
         }
+
+        @JavascriptInterface public float splashY() { return splashY; }
+        @JavascriptInterface public void splashReady() { pageReady = true; runOnUiThread(() -> root.invalidate()); }
 
         @JavascriptInterface public String updateState() { return Updater.json(MainActivity.this); }
         @JavascriptInterface public void checkUpdate() { Updater.check(MainActivity.this, true, MainActivity.this::pushUpdate); pushUpdate(); }

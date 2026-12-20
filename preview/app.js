@@ -673,10 +673,48 @@
 
   // ---------- Splash ----------
   function splash(then) {
-    const sp = $('#splash');
-    sp.innerHTML = sp.innerHTML;               // restarts the CSS animations
+    const sp = $('#splash'), feet = $('#spFeet'), bg = $('.sp-bg', sp), HALF = 152.9 / 2;
+    sp.getAnimations({ subtree: true }).forEach(a => a.cancel());
     sp.classList.remove('hide');
-    setTimeout(() => { sp.classList.add('hide'); then(); }, reduce ? 150 : 1500);
+    const W = app.clientWidth, H = app.clientHeight;
+    let cy = H / 2;
+    const place = () => { feet.style.left = (W / 2 - HALF) + 'px'; feet.style.top = (cy - HALF) + 'px'; };
+    place();
+    const finish = () => { sp.classList.add('hide'); sp.getAnimations({ subtree: true }).forEach(a => a.cancel()); };
+    if (reduce) { then(); setTimeout(finish, 150); return; }
+    const out = 'cubic-bezier(.2,.7,.2,1)';
+    const go = () => {
+      // 1. press: back foot then front foot fill with the accent, sole dips, toes ripple big to small
+      $$('.foot', feet).forEach((f, i) => {
+        const d = i * 280;
+        setTimeout(() => { if (S.haptics) try { if (DEVICE) A.tick(); else if (navigator.vibrate) navigator.vibrate(4); } catch (e) { /* older bridge */ } }, d);
+        $('.sole', f).animate([{ transform: 'scale(1)' }, { transform: 'scale(.93)', offset: .4 }, { transform: 'scale(1)' }], { duration: 380, delay: d, easing: 'ease-out' });
+        $('.sole .ac', f).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: d, easing: out, fill: 'forwards' });
+        $$('.toe', f).forEach((t, k) => {
+          const td = d + 120 + k * 55;
+          t.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.4)', offset: .45 }, { transform: 'scale(1)' }], { duration: 320, delay: td, easing: 'ease-out' });
+          $('.ac', t).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: td, fill: 'forwards' });
+        });
+      });
+      // 2. step in: the feet shrink into the middle of the ring while Today comes up underneath
+      const k = app.getBoundingClientRect().width / W, a = app.getBoundingClientRect(), r = $('.ring-wrap').getBoundingClientRect();
+      const dx = ((r.left + r.width / 2) - a.left) / k - W / 2, dy = ((r.top + r.height / 2) - a.top) / k - cy;
+      feet.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: .35 }, { opacity: 0, offset: .8 }, { transform: `translate(${dx}px, ${dy}px) scale(.22)`, opacity: 0 }],
+        { duration: 650, delay: 1050, easing: 'cubic-bezier(.5,0,.15,1)', fill: 'forwards' });
+      bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, delay: 1050, easing: 'ease-out', fill: 'forwards' });
+      setTimeout(then, 1050);
+      setTimeout(finish, 1750);
+    };
+    if (!DEVICE) { setTimeout(go, 300); return; }
+    // phone: Android keeps its own splash up until this frame is ready, then the two line up exactly
+    let tries = 0;
+    const ready = () => {
+      let y = -1; try { y = A.splashY(); } catch (e) { /* older bridge */ }
+      if (y <= 0 && tries++ < 30) { setTimeout(ready, 16); return; }
+      if (y > 0) { cy = y - app.getBoundingClientRect().top; place(); }
+      setTimeout(() => { try { A.splashReady(); } catch (e) { /* older bridge */ } setTimeout(go, 90); }, 34);
+    };
+    ready();
   }
   if ($('#replay')) $('#replay').addEventListener('click', () => {
     go('today');

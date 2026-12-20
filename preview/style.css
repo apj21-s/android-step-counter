@@ -136,13 +136,15 @@ h2 { font: 600 15px/1.3 var(--ui); color: var(--t1); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Splash */
-.splash { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; background: var(--bg); transition: opacity .4s var(--ease-out); }
-.splash.hide { opacity: 0; pointer-events: none; }
-.splash svg { width: 112px; height: 112px; overflow: visible; }
-.s-arc { stroke: var(--crimson); stroke-dasharray: 302; stroke-dashoffset: 302; animation: draw .9s var(--ease-out) .1s forwards; }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-.splash-word { font: 600 22px var(--num); letter-spacing: -.01em; opacity: 0; animation: fadeup .5s var(--ease-out) .6s forwards; }
-@keyframes fadeup { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Opening: picks up Android's splash (same feet, same size, same spot), presses each foot into the
+   accent, then the feet step into the ring as Today comes up underneath */
+.splash { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+.splash.hide { display: none; }
+.sp-bg { position: absolute; inset: 0; background: #121212; }
+.sp-feet { position: absolute; width: 152.9px; height: 152.9px; overflow: visible; transform-origin: 50% 50%; }
+.sp-feet path { fill: url(#spG); fill-rule: evenodd; }
+.sp-feet path.ac { fill: var(--crimson); opacity: 0; }
+.sp-feet .foot, .sp-feet .sole, .sp-feet .toe { transform-box: fill-box; transform-origin: 50% 50%; }
 
 /* History */
 .range { display: flex; gap: 16px; padding-bottom: 4px; }
@@ -356,8 +358,6 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border: 0; bord
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; animation-delay: 0s !important; }
-  .s-arc { stroke-dashoffset: 0; }
-  .splash-word { opacity: 1; }
 }
 
 /* Accent colour */
