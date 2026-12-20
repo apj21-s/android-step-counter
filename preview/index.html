@@ -20,9 +20,6 @@
       <rect x=".5" y=".5" width="63" height="63" rx="15.5" fill="none" stroke="rgba(255,255,255,.1)"/>
       <use href="#feet" x="12" y="12" width="40" height="40" fill="url(#icoG)"/>
     </symbol>
-    <symbol id="flame" viewBox="0 0 24 24">
-      <path d="M12 2.5c.6 3.2 4.8 5 4.8 10.1a4.8 4.8 0 0 1-9.6 0c0-2 1-3.4 2.1-4.3.1 1.6.9 2.6 1.9 3C10.9 8.6 11 5.4 12 2.5z" fill="currentColor"/>
-    </symbol>
   </defs>
 </svg>
 
@@ -35,85 +32,68 @@
         <div class="screen app" id="app">
           <div class="island"></div>
           <div class="statusbar"><span class="sb-time">9:41</span><span class="sb-icons"><i class="sig"></i><i class="bat"></i></span></div>
-          <div class="bg-glow" id="bgGlow"></div>
 
           <div class="views">
             <section class="view active" data-view="today">
               <header class="head">
-                <div><div class="eyebrow" id="dateLabel"></div><h1>Today</h1></div>
-                <div class="chip"><svg><use href="#flame"/></svg><span id="streakChip"></span></div>
+                <div><h1 id="dayName"></h1><div class="date" id="dateLabel"></div></div>
+                <div class="head-r"><div class="streak" id="streakChip"></div><button class="back-today" id="backToday">Back to today</button></div>
               </header>
+              <svg class="month-ruler" id="monthDial" aria-hidden="true"></svg>
               <div class="ring-wrap">
                 <svg class="ring" viewBox="0 0 300 300" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0" class="ga1"/><stop offset="1" class="ga2"/>
-                    </linearGradient>
-                    <filter id="blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
-                  </defs>
                   <g class="ticks" id="ticks"></g>
-                  <circle class="track" cx="150" cy="150" r="128" fill="none" stroke-width="16"/>
-                  <circle class="arc-glow" id="arcGlow" cx="150" cy="150" r="128" fill="none" stroke="url(#rg)" stroke-width="16" stroke-linecap="round" transform="rotate(-90 150 150)"/>
-                  <circle id="arc" cx="150" cy="150" r="128" fill="none" stroke="url(#rg)" stroke-width="16" stroke-linecap="round" transform="rotate(-90 150 150)"/>
-                  <circle class="tip-pulse" id="tipPulse" cx="150" cy="22" r="7" fill="#FF6B81"/>
-                  <circle id="tip" cx="150" cy="22" r="4.5" fill="#fff"/>
+                  <circle class="track" cx="150" cy="150" r="128" fill="none" stroke-width="10"/>
+                  <circle class="arc" id="arc" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
+                  <circle class="arc lap" id="arc2" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
+                  <line class="goal-notch" x1="150" y1="14" x2="150" y2="30"/>
                 </svg>
-                <canvas class="burst" id="burst"></canvas>
                 <div class="ring-center">
-                  <div class="eyebrow">Steps</div>
                   <div class="big roll" id="stepCount"></div>
-                  <div class="sub">of <b id="goalLabel"></b> · <span id="pctLabel"></span></div>
+                  <div class="sub">of <b id="goalLabel"></b> steps<span class="pct" id="pctLabel"></span></div>
                 </div>
               </div>
+              <div class="source" id="sourceLine"></div>
               <div class="stats">
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H16"/></svg>
-                  <div class="v roll" id="kmV"></div><div class="u">KM</div>
-                </div>
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 4.8 5 4.8 10.1a4.8 4.8 0 0 1-9.6 0c0-2 1-3.4 2.1-4.3.1 1.6.9 2.6 1.9 3C10.9 8.6 11 5.4 12 2.5z"/></svg>
-                  <div class="v roll" id="kcalV"></div><div class="u">KCAL</div>
-                </div>
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg>
-                  <div class="v roll" id="minV"></div><div class="u">ACTIVE MIN</div>
-                </div>
+                <div><span class="v roll" id="kmV"></span><span class="u">km</span></div>
+                <div><span class="v roll" id="kcalV"></span><span class="u">kcal</span></div>
+                <div><span class="v roll" id="minV"></span><span class="u">active min</span></div>
               </div>
-              <div class="card hours-card">
-                <div class="eyebrow">Today by hour</div>
+              <section class="block">
+                <div class="block-head"><h2>By hour</h2><span class="note" id="hoursNote"></span></div>
                 <div class="hours" id="hours"></div>
-                <div class="hours-x"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
-              </div>
-              <div class="card empty">Take a walk — your first steps show up here.</div>
-              <div class="card notice" id="notice"><span id="noticeText"></span><button class="btn primary small" id="noticeBtn">Allow</button></div>
+                <div class="hours-x"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+              </section>
+              <div class="notice" id="notice"><span id="noticeText"></span><button class="btn primary small" id="noticeBtn">Allow</button></div>
             </section>
 
             <section class="view" data-view="history">
-              <header class="head"><div><div class="eyebrow" id="hRangeLabel"></div><h1>History</h1></div></header>
-              <div class="seg" id="rangeSeg">
-                <span class="seg-ind"></span>
-                <button class="on" data-range="7">7 days</button>
-                <button data-range="30">30 days</button>
+              <header class="head">
+                <h1>History</h1>
+                <div class="range" id="rangeSeg"><button class="on" data-range="7">7 days</button><button data-range="30">30 days</button></div>
+              </header>
+              <div class="hero">
+                <div class="hero-n" id="hAvg"></div>
+                <div class="hero-sub"><span id="hRangeLabel"></span><span class="delta" id="hDelta"></span></div>
               </div>
-              <div class="card chart-card">
-                <div class="chart" id="chart"><div class="goal-line" id="goalLine"><span>GOAL</span></div></div>
+              <div class="chart-wrap">
+                <div class="chart" id="chart"><div class="goal-line" id="goalLine"><span id="goalLineLabel"></span></div></div>
                 <div class="chart-x" id="chartX"></div>
                 <div class="bartip" id="barTip"></div>
               </div>
-              <div class="trio">
-                <div class="card"><div class="u">STREAK</div><div class="v"><span id="hStreak"></span> <small>days</small></div></div>
-                <div class="card"><div class="u">BEST DAY</div><div class="v" id="hBest"></div></div>
-                <div class="card"><div class="u">DAILY AVG</div><div class="v" id="hAvg"></div></div>
+              <div class="facts">
+                <div><span>Best day</span><span><span id="hBestDate"></span> <b id="hBest"></b></span></div>
+                <div><span>Streak at goal</span><span><b id="hStreak"></b> <span id="hStreakU">days</span></span></div>
               </div>
-              <div class="card heat-card">
-                <div class="heat-head"><span class="eyebrow" id="heatTitle"></span>
-                  <span class="legend">Less <i class="c"></i><i class="c l1"></i><i class="c l2"></i><i class="c l3"></i><i class="c l4"></i> More</span></div>
-                <div class="heat" id="heat"></div>
-              </div>
+              <section class="block">
+                <div class="block-head"><h2 id="heatTitle"></h2><span class="note" id="heatNote"></span></div>
+                <div class="month" id="heat"></div>
+              </section>
             </section>
 
             <section class="view" data-view="settings">
-              <header class="head"><div><div class="eyebrow">Make it yours</div><h1>Settings</h1></div></header>
+              <header class="head"><h1>Settings</h1></header>
+              <h2 class="sec">Goal and body</h2>
               <div class="card group">
                 <div class="row col">
                   <div class="row-top"><div class="lbl">Daily goal</div><div class="val" id="goalVal">8,000</div></div>
@@ -124,6 +104,7 @@
                   <div class="stepper"><button id="hMinus" aria-label="Shorter">−</button><span class="val" id="heightVal">175 cm</span><button id="hPlus" aria-label="Taller">+</button></div>
                 </div>
               </div>
+              <h2 class="sec">Appearance</h2>
               <div class="card group">
                 <div class="row col">
                   <div class="row-top"><div class="lbl">Accent colour</div><div class="val" id="accentName">Crimson</div></div>
@@ -131,12 +112,13 @@
                     <button class="sw" data-c="#DC143C" data-n="Crimson" style="--c:#DC143C" aria-label="Crimson"></button>
                     <button class="sw" data-c="#F05A28" data-n="Ember" style="--c:#F05A28" aria-label="Ember"></button>
                     <button class="sw" data-c="#E0A526" data-n="Gold" style="--c:#E0A526" aria-label="Gold"></button>
-                    <button class="sw" data-c="#1DB980" data-n="Emerald" style="--c:#1DB980" aria-label="Emerald"></button>
-                    <button class="sw" data-c="#2E90FA" data-n="Sky" style="--c:#2E90FA" aria-label="Sky"></button>
-                    <button class="sw" data-c="#7C5CFF" data-n="Violet" style="--c:#7C5CFF" aria-label="Violet"></button>
-                    <button class="sw" data-c="#E6488F" data-n="Rose" style="--c:#E6488F" aria-label="Rose"></button>
                     <label class="sw sw-custom" aria-label="Custom colour"><input type="color" id="customColor" value="#dc143c"></label>
                   </div>
+                  <div class="hex-row">
+                    <label class="lbl" for="hexInput">Hex code</label>
+                    <div class="hex-field"><span>#</span><input id="hexInput" type="text" inputmode="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" value="DC143C" aria-label="Accent colour hex code"></div>
+                  </div>
+                  <div class="hint" id="hexHint"></div>
                 </div>
               </div>
               <div class="card group">
@@ -150,6 +132,7 @@
                   </div>
                 </div>
               </div>
+              <h2 class="sec">Counting</h2>
               <div class="card group">
                 <div class="row device-only">
                   <div><div class="lbl">Counting with</div><div class="hint" id="sourceHint">…</div></div>
@@ -161,6 +144,10 @@
                 <div class="row">
                   <div><div class="lbl">AMOLED black</div><div class="hint">Pure black, saves battery</div></div>
                   <button class="switch" role="switch" data-key="amoled" aria-checked="false" aria-label="AMOLED black"></button>
+                </div>
+                <div class="row">
+                  <div><div class="lbl">Ruler clicks</div><div class="hint">Sound when you drag through the month</div></div>
+                  <button class="switch" role="switch" data-key="rulerSound" aria-checked="true" aria-label="Ruler clicks"></button>
                 </div>
                 <div class="row">
                   <div><div class="lbl">Milestone vibrations</div><div class="hint">At 25, 50, 75 and 100%</div></div>
@@ -179,52 +166,65 @@
                   <button class="btn ghost small" id="guideBtn">Open</button>
                 </div>
               </div>
+              <h2 class="sec">Accuracy</h2>
               <div class="card test">
-                <div class="eyebrow" id="testTitle">Accuracy check</div>
                 <div class="tc" id="testCount">0</div>
                 <div class="t-status" id="testStatus">Walk exactly 100 steps to see how accurate your phone is.</div>
                 <div class="t-result" id="testResult"></div>
                 <div class="hint device-only" id="testDebug"></div>
                 <button class="btn primary" id="testBtn">Start 100-step test</button>
-                <div class="cal device-only">
-                  <div class="eyebrow">Calibrate motion detector</div>
-                  <div class="hint">Walk exactly 100 steps, then tap Done. Once in hand, once in a pocket.</div>
-                  <div class="cal-row"><button class="btn ghost small" id="calHand">In hand</button><button class="btn ghost small" id="calPocket">In pocket</button></div>
-                  <div class="hint" id="calMsg"></div>
-                  <div class="cal-row"><button class="btn ghost small" id="learnReset">Reset what Stride learned</button></div>
-                </div>
-                <div class="cal device-only" id="lab" hidden>
-                  <div class="eyebrow">Lab mode</div>
-                  <div class="hint">Records raw sensors while you walk and count steps by hand. Saved to Download/Stride lab.</div>
+                <div class="cal device-only" id="rec">
+                  <div class="lbl">Calibrate and record a walk</div>
+                  <div class="hint">Choose where the phone is, tap Start and walk while counting your steps. The screen can be off. Then tap Stop and type your count. A steady-hand walk of 50+ steps also calibrates Stride.</div>
                   <div class="cal-row">
-                    <select id="labPlace" class="btn ghost small">
+                    <select id="recPlace" class="btn ghost small">
                       <option value="hand">Hand, steady</option><option value="typing">Hand, typing</option>
                       <option value="swing">Hand, swinging</option><option value="pocket_front">Front pocket</option>
                       <option value="pocket_back">Back pocket</option><option value="bag">Bag</option>
                       <option value="car">Car / bus (0 steps)</option>
                     </select>
-                    <button class="btn ghost small" id="labBtn">Start</button>
+                    <button class="btn ghost small" id="recBtn">Start</button>
                   </div>
-                  <div class="hint" id="labMsg"></div>
+                  <div class="cal-row" id="recCountRow" hidden>
+                    <input id="recCount" class="btn ghost small" type="number" inputmode="numeric" min="0" placeholder="Steps you counted">
+                    <button class="btn primary small" id="recSave">Save</button>
+                    <button class="btn ghost small" id="recCancel">Discard</button>
+                  </div>
+                  <div class="hint" id="recMsg"></div>
+                  <div class="hint" id="recList"></div>
+                  <div class="row" style="width:100%">
+                    <div><div class="lbl">Save walk log (for testing)</div><div class="hint" id="walklogHint">One line per walk in Download/Stride lab, at most 256 KB</div></div>
+                    <button class="switch" role="switch" data-key="walklog" aria-checked="false" aria-label="Save walk log"></button>
+                  </div>
+                  <div class="cal-row"><button class="btn ghost small" id="learnReset">Reset what Stride learned</button></div>
                 </div>
                 <div class="hint preview-only">Simulated in this preview</div>
+              </div>
+              <h2 class="sec">App</h2>
+              <div class="card group">
+                <div class="row">
+                  <div><div class="lbl" id="updLbl">Stride</div><div class="hint" id="updHint">…</div></div>
+                  <button class="btn ghost small" id="updBtn">Check</button>
+                </div>
+                <div class="row" id="updNotesRow" hidden><div class="hint" id="updNotes"></div></div>
               </div>
             </section>
           </div>
 
           <nav class="tabbar">
-            <span class="tab-ind"></span>
-            <button class="tab on" data-go="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" opacity=".35"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>Today</button>
-            <button class="tab" data-go="history"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg>History</button>
-            <button class="tab" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+            <button class="tab on" data-go="today"><span class="ti"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" opacity=".35"/><path d="M12 4a8 8 0 0 1 8 8"/></svg></span>Today</button>
+            <button class="tab" data-go="history"><span class="ti"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg></span>History</button>
+            <button class="tab" data-go="settings"><span class="ti"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>Settings</button>
           </nav>
           <div class="home-ind"></div>
           <div class="toast" id="toast"></div>
-          <div class="splash" id="splash">
-            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="48" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
-              <circle class="s-arc" cx="60" cy="60" r="48" fill="none" stroke="url(#icoG)" stroke-width="8" stroke-linecap="round" transform="rotate(-90 60 60)"/>
-              <use class="s-logo" href="#feet" x="35" y="35" width="50" height="50" fill="url(#icoG)"/></svg>
-            <div class="splash-word">Stride</div>
+          <div class="upd-banner" id="updBanner" role="status" aria-live="polite">
+            <div class="ub-text"><div class="lbl" id="ubTitle"></div><div class="hint" id="ubHint"></div></div>
+            <div class="ub-act"><button class="btn ghost small" id="ubLater">Later</button><button class="btn primary small" id="ubGo">Update</button></div>
+          </div>
+          <div class="splash" id="splash" aria-hidden="true">
+            <div class="sp-bg"></div>
+            <svg class="sp-feet" id="spFeet" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="spG" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop offset="0" stop-color="#FF2D55"/><stop offset="1" stop-color="#DC143C"/></linearGradient></defs><g class="foot fa"><g class="sole"><path d="M5.91,75.36 C4.38,74.70 2.87,73.41 2.26,72.24 C1.83,71.41 1.38,69.34 1.38,68.21 C1.38,66.22 2.40,62.22 4.45,56.19 C4.82,55.10 5.12,54.07 5.12,53.89 C5.12,53.70 5.26,53.15 5.42,52.66 C5.59,52.16 5.86,50.73 6.01,49.48 C6.32,47.00 6.15,44.05 5.60,42.32 C4.22,37.98 3.99,36.86 4.22,35.37 C4.59,32.87 7.96,29.97 12.14,28.56 C18.37,26.45 25.24,26.81 28.39,29.40 C29.93,30.67 30.32,31.57 30.31,33.95 C30.31,35.49 30.21,36.25 29.84,37.40 C28.86,40.46 26.94,43.11 24.61,44.64 C24.01,45.02 23.06,45.64 22.49,46.01 C21.21,46.83 19.64,48.32 19.21,49.11 C19.03,49.44 18.67,50.06 18.41,50.49 C17.67,51.72 17.11,54.11 17.03,56.36 C16.99,57.46 16.95,58.48 16.94,58.61 C16.92,59.01 16.38,58.89 16.04,58.42 C13.42,54.74 12.09,51.06 11.71,46.46 C11.52,44.09 12.36,40.32 13.55,38.19 C14.26,36.92 15.80,35.01 16.78,34.18 C18.13,33.04 18.58,32.67 18.89,32.48 C19.05,32.38 19.11,32.24 19.03,32.15 C18.95,32.07 18.73,32.11 18.54,32.24 C18.36,32.37 17.93,32.60 17.59,32.75 C16.68,33.16 13.99,35.94 13.16,37.31 C12.30,38.75 11.59,40.53 11.10,42.52 C10.65,44.33 10.59,49.06 10.99,50.89 C11.53,53.33 12.72,56.90 13.70,58.99 C13.96,59.56 14.17,60.05 14.17,60.10 C14.17,60.15 14.79,61.26 15.54,62.56 C17.88,66.63 17.98,66.90 17.87,68.90 C17.78,70.45 17.69,70.75 17.07,71.78 C16.23,73.15 14.46,74.76 13.09,75.40 C12.27,75.78 11.71,75.87 9.74,75.92 C7.45,75.99 7.34,75.97 5.91,75.36 Z"/><path class="ac" d="M5.91,75.36 C4.38,74.70 2.87,73.41 2.26,72.24 C1.83,71.41 1.38,69.34 1.38,68.21 C1.38,66.22 2.40,62.22 4.45,56.19 C4.82,55.10 5.12,54.07 5.12,53.89 C5.12,53.70 5.26,53.15 5.42,52.66 C5.59,52.16 5.86,50.73 6.01,49.48 C6.32,47.00 6.15,44.05 5.60,42.32 C4.22,37.98 3.99,36.86 4.22,35.37 C4.59,32.87 7.96,29.97 12.14,28.56 C18.37,26.45 25.24,26.81 28.39,29.40 C29.93,30.67 30.32,31.57 30.31,33.95 C30.31,35.49 30.21,36.25 29.84,37.40 C28.86,40.46 26.94,43.11 24.61,44.64 C24.01,45.02 23.06,45.64 22.49,46.01 C21.21,46.83 19.64,48.32 19.21,49.11 C19.03,49.44 18.67,50.06 18.41,50.49 C17.67,51.72 17.11,54.11 17.03,56.36 C16.99,57.46 16.95,58.48 16.94,58.61 C16.92,59.01 16.38,58.89 16.04,58.42 C13.42,54.74 12.09,51.06 11.71,46.46 C11.52,44.09 12.36,40.32 13.55,38.19 C14.26,36.92 15.80,35.01 16.78,34.18 C18.13,33.04 18.58,32.67 18.89,32.48 C19.05,32.38 19.11,32.24 19.03,32.15 C18.95,32.07 18.73,32.11 18.54,32.24 C18.36,32.37 17.93,32.60 17.59,32.75 C16.68,33.16 13.99,35.94 13.16,37.31 C12.30,38.75 11.59,40.53 11.10,42.52 C10.65,44.33 10.59,49.06 10.99,50.89 C11.53,53.33 12.72,56.90 13.70,58.99 C13.96,59.56 14.17,60.05 14.17,60.10 C14.17,60.15 14.79,61.26 15.54,62.56 C17.88,66.63 17.98,66.90 17.87,68.90 C17.78,70.45 17.69,70.75 17.07,71.78 C16.23,73.15 14.46,74.76 13.09,75.40 C12.27,75.78 11.71,75.87 9.74,75.92 C7.45,75.99 7.34,75.97 5.91,75.36 Z"/></g><g class="toe"><path d="M28.04,24.63 C27.05,24.18 25.97,23.05 25.37,21.86 C24.70,20.54 24.60,17.46 25.18,15.94 C25.75,14.46 27.03,13.13 28.32,12.71 C29.28,12.39 29.40,12.39 30.42,12.71 C31.33,12.99 31.66,13.23 32.39,14.15 C33.41,15.43 33.62,16.04 33.78,18.21 C33.87,19.40 33.82,20.07 33.56,20.96 C32.74,23.85 30.11,25.59 28.04,24.63 Z"/><path class="ac" d="M28.04,24.63 C27.05,24.18 25.97,23.05 25.37,21.86 C24.70,20.54 24.60,17.46 25.18,15.94 C25.75,14.46 27.03,13.13 28.32,12.71 C29.28,12.39 29.40,12.39 30.42,12.71 C31.33,12.99 31.66,13.23 32.39,14.15 C33.41,15.43 33.62,16.04 33.78,18.21 C33.87,19.40 33.82,20.07 33.56,20.96 C32.74,23.85 30.11,25.59 28.04,24.63 Z"/></g><g class="toe"><path d="M19.03,22.83 C18.19,22.16 17.72,21.05 17.72,19.71 C17.72,18.27 17.95,17.61 18.75,16.78 C19.26,16.25 19.52,16.14 20.23,16.14 C21.40,16.14 21.76,16.38 22.38,17.58 C23.09,18.96 23.11,20.43 22.44,21.62 C21.65,23.01 20.01,23.59 19.03,22.83 Z"/><path class="ac" d="M19.03,22.83 C18.19,22.16 17.72,21.05 17.72,19.71 C17.72,18.27 17.95,17.61 18.75,16.78 C19.26,16.25 19.52,16.14 20.23,16.14 C21.40,16.14 21.76,16.38 22.38,17.58 C23.09,18.96 23.11,20.43 22.44,21.62 C21.65,23.01 20.01,23.59 19.03,22.83 Z"/></g><g class="toe"><path d="M13.02,24.47 C11.98,23.96 11.38,22.87 11.27,21.27 C11.18,20.12 11.23,19.81 11.59,19.23 C12.42,17.89 13.44,17.59 14.57,18.36 C15.68,19.12 16.02,19.75 16.10,21.22 C16.17,22.70 15.82,23.64 14.96,24.23 C14.20,24.76 13.74,24.82 13.02,24.47 Z"/><path class="ac" d="M13.02,24.47 C11.98,23.96 11.38,22.87 11.27,21.27 C11.18,20.12 11.23,19.81 11.59,19.23 C12.42,17.89 13.44,17.59 14.57,18.36 C15.68,19.12 16.02,19.75 16.10,21.22 C16.17,22.70 15.82,23.64 14.96,24.23 C14.20,24.76 13.74,24.82 13.02,24.47 Z"/></g><g class="toe"><path d="M6.23,26.55 C5.31,26.07 4.73,24.92 4.73,23.56 C4.72,21.91 5.52,20.87 6.80,20.87 C7.52,20.87 7.73,20.97 8.33,21.64 C9.45,22.88 9.66,24.37 8.93,25.83 C8.66,26.36 7.74,26.98 7.24,26.96 C7.10,26.96 6.65,26.77 6.23,26.55 Z"/><path class="ac" d="M6.23,26.55 C5.31,26.07 4.73,24.92 4.73,23.56 C4.72,21.91 5.52,20.87 6.80,20.87 C7.52,20.87 7.73,20.97 8.33,21.64 C9.45,22.88 9.66,24.37 8.93,25.83 C8.66,26.36 7.74,26.98 7.24,26.96 C7.10,26.96 6.65,26.77 6.23,26.55 Z"/></g><g class="toe"><path d="M1.57,29.57 C0.61,29.05 -0.11,27.69 0.08,26.70 C0.16,26.30 0.39,25.79 0.60,25.58 C1.92,24.26 4.48,26.52 3.94,28.52 C3.60,29.79 2.72,30.18 1.57,29.57 Z"/><path class="ac" d="M1.57,29.57 C0.61,29.05 -0.11,27.69 0.08,26.70 C0.16,26.30 0.39,25.79 0.60,25.58 C1.92,24.26 4.48,26.52 3.94,28.52 C3.60,29.79 2.72,30.18 1.57,29.57 Z"/></g></g><g class="foot fb"><g class="sole"><path d="M48.13,92.88 C44.30,91.61 41.66,89.37 39.88,85.88 C38.88,83.91 38.74,79.87 39.59,77.38 C40.73,74.03 43.07,72.26 47.83,71.14 C51.52,70.28 54.58,69.17 59.06,67.09 C60.96,66.21 60.84,66.27 63.48,64.68 C66.04,63.15 67.27,62.20 69.17,60.31 C72.59,56.89 74.96,52.94 76.28,48.43 C76.77,46.74 76.83,46.28 76.81,43.68 C76.80,41.63 76.72,40.60 76.51,40.11 C76.35,39.74 76.17,39.04 76.09,38.56 C75.94,37.60 74.88,35.24 74.59,35.24 C74.30,35.24 74.38,35.81 74.78,36.69 C74.99,37.14 75.30,38.43 75.47,39.57 C76.59,46.73 74.58,52.62 69.21,57.98 C66.68,60.50 64.76,61.85 61.21,63.59 C59.98,64.20 56.88,65.24 55.41,65.55 C54.87,65.66 53.87,65.90 53.19,66.08 C52.28,66.31 51.89,66.34 51.73,66.18 C51.45,65.90 51.92,65.17 52.84,64.47 C54.09,63.51 56.78,59.84 57.96,57.48 C58.49,56.43 59.03,54.03 59.17,52.17 C59.30,50.37 59.01,48.32 58.21,45.37 C57.84,44.04 57.78,43.29 57.78,40.55 C57.79,37.41 57.81,37.24 58.43,35.46 C59.59,32.10 60.98,29.78 63.01,27.81 C66.54,24.38 71.30,24.97 76.96,29.51 C78.53,30.77 81.66,34.03 82.40,35.19 C82.80,35.81 83.25,36.50 83.40,36.71 C85.26,39.47 86.13,41.08 86.93,43.21 C88.91,48.50 88.43,53.92 85.78,56.20 C85.08,56.79 82.93,58.05 80.61,59.22 C78.91,60.07 75.50,62.54 74.09,63.93 C71.82,66.16 69.62,69.37 67.51,73.52 C66.85,74.82 66.23,76.02 66.13,76.18 C66.03,76.34 65.13,78.17 64.11,80.23 C63.10,82.30 62.09,84.25 61.87,84.56 C61.66,84.88 61.05,85.80 60.52,86.61 C59.31,88.50 56.92,90.98 55.46,91.86 C53.17,93.26 50.42,93.64 48.13,92.88 Z"/><path class="ac" d="M48.13,92.88 C44.30,91.61 41.66,89.37 39.88,85.88 C38.88,83.91 38.74,79.87 39.59,77.38 C40.73,74.03 43.07,72.26 47.83,71.14 C51.52,70.28 54.58,69.17 59.06,67.09 C60.96,66.21 60.84,66.27 63.48,64.68 C66.04,63.15 67.27,62.20 69.17,60.31 C72.59,56.89 74.96,52.94 76.28,48.43 C76.77,46.74 76.83,46.28 76.81,43.68 C76.80,41.63 76.72,40.60 76.51,40.11 C76.35,39.74 76.17,39.04 76.09,38.56 C75.94,37.60 74.88,35.24 74.59,35.24 C74.30,35.24 74.38,35.81 74.78,36.69 C74.99,37.14 75.30,38.43 75.47,39.57 C76.59,46.73 74.58,52.62 69.21,57.98 C66.68,60.50 64.76,61.85 61.21,63.59 C59.98,64.20 56.88,65.24 55.41,65.55 C54.87,65.66 53.87,65.90 53.19,66.08 C52.28,66.31 51.89,66.34 51.73,66.18 C51.45,65.90 51.92,65.17 52.84,64.47 C54.09,63.51 56.78,59.84 57.96,57.48 C58.49,56.43 59.03,54.03 59.17,52.17 C59.30,50.37 59.01,48.32 58.21,45.37 C57.84,44.04 57.78,43.29 57.78,40.55 C57.79,37.41 57.81,37.24 58.43,35.46 C59.59,32.10 60.98,29.78 63.01,27.81 C66.54,24.38 71.30,24.97 76.96,29.51 C78.53,30.77 81.66,34.03 82.40,35.19 C82.80,35.81 83.25,36.50 83.40,36.71 C85.26,39.47 86.13,41.08 86.93,43.21 C88.91,48.50 88.43,53.92 85.78,56.20 C85.08,56.79 82.93,58.05 80.61,59.22 C78.91,60.07 75.50,62.54 74.09,63.93 C71.82,66.16 69.62,69.37 67.51,73.52 C66.85,74.82 66.23,76.02 66.13,76.18 C66.03,76.34 65.13,78.17 64.11,80.23 C63.10,82.30 62.09,84.25 61.87,84.56 C61.66,84.88 61.05,85.80 60.52,86.61 C59.31,88.50 56.92,90.98 55.46,91.86 C53.17,93.26 50.42,93.64 48.13,92.88 Z"/></g><g class="toe"><path d="M75.17,21.63 C72.36,21.33 70.40,18.51 70.86,15.45 C71.11,13.81 71.25,13.44 72.15,11.91 C73.59,9.46 76.32,7.43 78.94,6.87 C81.30,6.36 83.57,7.22 84.85,9.10 C85.53,10.09 85.53,10.11 85.51,12.18 C85.49,14.57 85.22,15.38 83.83,17.26 C81.39,20.57 78.55,22.00 75.17,21.63 Z"/><path class="ac" d="M75.17,21.63 C72.36,21.33 70.40,18.51 70.86,15.45 C71.11,13.81 71.25,13.44 72.15,11.91 C73.59,9.46 76.32,7.43 78.94,6.87 C81.30,6.36 83.57,7.22 84.85,9.10 C85.53,10.09 85.53,10.11 85.51,12.18 C85.49,14.57 85.22,15.38 83.83,17.26 C81.39,20.57 78.55,22.00 75.17,21.63 Z"/></g><g class="toe"><path d="M83.31,27.82 C81.40,26.88 81.57,23.37 83.62,21.32 C84.46,20.47 86.48,19.49 87.36,19.49 C88.75,19.49 90.15,20.65 90.46,22.08 C90.53,22.38 90.44,23.17 90.27,23.84 C89.47,26.94 85.79,29.04 83.31,27.82 Z"/><path class="ac" d="M83.31,27.82 C81.40,26.88 81.57,23.37 83.62,21.32 C84.46,20.47 86.48,19.49 87.36,19.49 C88.75,19.49 90.15,20.65 90.46,22.08 C90.53,22.38 90.44,23.17 90.27,23.84 C89.47,26.94 85.79,29.04 83.31,27.82 Z"/></g><g class="toe"><path d="M88.86,35.61 C87.49,35.22 86.72,33.81 87.02,32.26 C87.11,31.78 87.19,31.34 87.20,31.27 C87.22,30.96 88.76,29.30 89.57,28.72 C90.36,28.15 90.63,28.07 92.04,27.99 C93.59,27.91 93.65,27.92 94.32,28.51 C94.70,28.84 95.13,29.48 95.27,29.92 C95.51,30.62 95.50,30.86 95.21,31.77 C94.31,34.63 91.44,36.36 88.86,35.61 Z"/><path class="ac" d="M88.86,35.61 C87.49,35.22 86.72,33.81 87.02,32.26 C87.11,31.78 87.19,31.34 87.20,31.27 C87.22,30.96 88.76,29.30 89.57,28.72 C90.36,28.15 90.63,28.07 92.04,27.99 C93.59,27.91 93.65,27.92 94.32,28.51 C94.70,28.84 95.13,29.48 95.27,29.92 C95.51,30.62 95.50,30.86 95.21,31.77 C94.31,34.63 91.44,36.36 88.86,35.61 Z"/></g><g class="toe"><path d="M92.50,43.84 C89.51,41.83 92.77,36.80 96.78,37.26 C98.12,37.41 98.85,38.21 98.97,39.64 C99.11,41.35 98.18,42.72 96.16,43.78 C94.87,44.45 93.45,44.48 92.50,43.84 Z"/><path class="ac" d="M92.50,43.84 C89.51,41.83 92.77,36.80 96.78,37.26 C98.12,37.41 98.85,38.21 98.97,39.64 C99.11,41.35 98.18,42.72 96.16,43.78 C94.87,44.45 93.45,44.48 92.50,43.84 Z"/></g><g class="toe"><path d="M94.56,51.50 C92.33,50.48 93.21,47.43 95.95,46.66 C97.82,46.14 100.00,47.16 100.00,48.55 C100.00,49.42 99.28,50.52 98.35,51.06 C97.25,51.70 95.46,51.91 94.56,51.50 Z"/><path class="ac" d="M94.56,51.50 C92.33,50.48 93.21,47.43 95.95,46.66 C97.82,46.14 100.00,47.16 100.00,48.55 C100.00,49.42 99.28,50.52 98.35,51.06 C97.25,51.70 95.46,51.91 94.56,51.50 Z"/></g></g></svg>
           </div>
         </div>
       </div>
@@ -341,7 +341,7 @@
           <div class="n-bar"><i id="nBar"></i></div>
         </div>
       </div>
-      <div class="notif-off">Live widget is off — widgets refresh every 15 minutes, no notification.</div>
+      <div class="notif-off">Live widget is off. Widgets refresh every 15 minutes, no notification.</div>
     </section>
     <section>
       <button class="btn ghost wide" id="replay">Replay splash screen</button>

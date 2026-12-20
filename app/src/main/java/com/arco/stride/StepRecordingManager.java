@@ -103,7 +103,17 @@ final class StepRecordingManager {
                             }
                         }
                     }
-                    StepRepository.get(app).replaceRange("recording", from, now + 1, starts, steps, zone, now);
+                    long got = 0;
+                    for (long n : steps) got += n;
+                    StepRepository repo = StepRepository.get(app);
+                    // A read far below what we already have is a broken feed (seen after a Play services
+                    // update: reads succeed with 0 steps), not a correction: keep what we have.
+                    if (got * 2 < repo.sourceTotal("recording", from, now + 1)) {
+                        p.edit().putLong("recordingBadRead", now).apply();
+                        done.done();
+                        return;
+                    }
+                    repo.replaceRange("recording", from, now + 1, starts, steps, zone, now);
                     p.edit().putLong("lastSync", now).apply();
                     Widgets.updateAll(app);
                     HealthShare.write(app);

@@ -50,7 +50,7 @@ public final class StepRepository extends SQLiteOpenHelper {
 
     /** name == null gives an in-memory database (tests). */
     StepRepository(Context c, String name) {
-        super(c, name, null, 2);
+        super(c, name, null, 3);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -60,13 +60,16 @@ public final class StepRepository extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE daily_steps (date TEXT PRIMARY KEY, steps INTEGER NOT NULL DEFAULT 0,"
                 + " source TEXT NOT NULL, updated_at INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE legacy_days (date TEXT PRIMARY KEY, steps INTEGER NOT NULL)");
-        db.execSQL("CREATE TABLE counter_state (id INTEGER PRIMARY KEY, last_raw INTEGER NOT NULL, boot_count INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE counter_state (id INTEGER PRIMARY KEY, last_raw INTEGER NOT NULL, boot_count INTEGER NOT NULL,"
+                + " last_ms INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE hc_written (start_ms INTEGER PRIMARY KEY, steps INTEGER NOT NULL)");
         createMinus(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) createMinus(db);
+        // when the last reading was taken (0 = unknown: older versions)
+        if (oldVersion < 3) db.execSQL("ALTER TABLE counter_state ADD COLUMN last_ms INTEGER NOT NULL DEFAULT 0");
     }
 
     private static void createMinus(SQLiteDatabase db) {
@@ -169,22 +172,62 @@ public final class StepRepository extends SQLiteOpenHelper {
      * new value itself is the steps since the reboot.
      */
     synchronized long counterDelta(long raw, int bootCount) {
+        long d = counterReading(raw, bootCount, System.currentTimeMillis(), 0)[0];
+        return Math.max(0, d);
+    }
+
+    /**
+     * Turn a since-boot step-counter value into {steps since the previous reading, when that reading
+     * was taken (wall ms, 0 = unknown)}. Steps are -1 when there is no previous reading. After a
+     * reboot the counter restarted, so all `raw` steps are new and the start is `bootMs`.
+     */
+    synchronized long[] counterReading(long raw, int bootCount, long nowMs, long bootMs) {
         SQLiteDatabase db = getWritableDatabase();
-        Cursor c = db.rawQuery("SELECT last_raw, boot_count FROM counter_state WHERE id = 1", null);
-        long delta = 0;
+        Cursor c = db.rawQuery("SELECT last_raw, boot_count, last_ms FROM counter_state WHERE id = 1", null);
+        long delta = -1, since = 0;
         if (c.moveToFirst()) {
             long last = c.getLong(0);
             int lastBoot = c.getInt(1);
             boolean rebooted = (bootCount >= 0 && lastBoot >= 0 && bootCount != lastBoot) || raw < last;
             delta = rebooted ? raw : raw - last;
+            since = rebooted ? bootMs : c.getLong(2);
         }
         c.close();
         ContentValues v = new ContentValues();
         v.put("id", 1);
         v.put("last_raw", raw);
         v.put("boot_count", bootCount);
+        v.put("last_ms", nowMs);
         db.insertWithOnConflict("counter_state", null, v, SQLiteDatabase.CONFLICT_REPLACE);
-        return delta;
+        return new long[]{delta, since};
+    }
+
+    /**
+     * Steps taken somewhere between fromMs and toMs (a batch that arrived late): spread over the
+     * buckets in between by time, so they don't pile into one bucket next to another source's
+     * correctly placed copy (buckets take the largest source, so a pile would count twice).
+     */
+    synchronized void addSpread(String source, long fromMs, long toMs, long steps, ZoneId zone, long now) {
+        if (steps <= 0) return;
+        if (toMs - fromMs <= 2 * 60_000L) { addSteps(source, toMs, steps, zone, now); return; }
+        long total = toMs - fromMs, given = 0;
+        for (long b = bucketStart(fromMs); b < toMs; b += BUCKET_MS) {
+            long a = Math.max(b, fromMs), e = Math.min(b + BUCKET_MS, toMs);
+            boolean last = b + BUCKET_MS >= toMs;
+            long n = last ? steps - given : Math.round((double) steps * (e - a) / total);
+            n = Math.min(n, steps - given);
+            if (n > 0) addSteps(source, a, n, zone, now);
+            given += n;
+        }
+    }
+
+    /** Sum of one source's buckets in [fromMs, toMs). */
+    synchronized long sourceTotal(String source, long fromMs, long toMs) {
+        Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(SUM(steps), 0) FROM step_buckets WHERE source = ? AND start_ms >= ? AND start_ms < ?",
+                new String[]{source, String.valueOf(fromMs), String.valueOf(toMs)});
+        long t = c.moveToFirst() ? c.getLong(0) : 0;
+        c.close();
+        return t;
     }
 
     /** Day total = sum over buckets of the largest source in each bucket (or migrated history if larger). */

@@ -7,7 +7,7 @@ import java.util.TreeMap;
  * One walking bout at a time: chip steps vs motion-detector steps, never added together.
  * Plain Java (no Android classes) so it can be tested on a computer.
  *
- * A bout starts at the first step. It stops 60 s after the last step (or after 120 s with no
+ * A bout starts at the first step. It stops 20 s after the last step (or after 120 s with no
  * chip steps at all, e.g. in a car), then waits 15 s more so late chip reports still land in it.
  * When it closes, by where the phone was for most of the bout (Placement):
  *   seconds in a vehicle (Activity Recognition, with 30 s of vehicle on both sides) -> the chip's
@@ -21,9 +21,18 @@ import java.util.TreeMap;
  * Everything here uses the sensor clock (nanoseconds since boot).
  */
 final class StepFusion {
-    static final long STOP_NS = 60_000_000_000L;
+    // 20 s (was 60 s): on a phone the motion sensor runs until the bout stops, and most of its
+    // on-time was this tail after short moves. A longer pause just starts a new bout at the next step.
+    static final long STOP_NS = 20_000_000_000L;
     static final long GRACE_NS = 15_000_000_000L;
     static final long NO_CHIP_NS = 120_000_000_000L;
+    /**
+     * A bout where neither the chip nor motion saw a step in this long was a false start (a single
+     * detector event, picking the phone up): stop the accelerometer. Half of all logged bouts were these.
+     */
+    static final long FALSE_START_NS = 8_000_000_000L;
+    private long boutStartNs;
+    private boolean anyStep;
 
     static final int IDLE = 0, WALKING = 1, STOPPED = 2, CLOSED = 3;
     /** A second counts as vehicle only with vehicle this long before and after it (late reports, walking off a bus). */
@@ -34,6 +43,13 @@ final class StepFusion {
     private long lastStepNs, lastChipNs, lastCounterNs, stopNs;
 
     float gain = 1f;                        // from calibration: motion steps × gain
+    /**
+     * Most motion may add over the chip in one bout, as a share of the chip's count. 5% by default:
+     * on a real phone (Moto Edge 60 Pro) the chip got 122/122 and 108/111 in hand, and motion added
+     * 634 steps (+6%) over a day of mostly non-walking hand movement. A calibration walk raises it
+     * to what that phone's chip actually misses + 2%.
+     */
+    float maxTopUp = 0.05f;
     /** Activity Recognition's answer for a moment (sensor clock ns); null when it isn't available. */
     java.util.function.LongPredicate vehicleAt;
 
@@ -42,7 +58,8 @@ final class StepFusion {
 
     // result of the last closed bout
     long chipSteps, motionSteps;
-    boolean usedMotion, vehicle, agreed;
+    boolean usedMotion, vehicle, agreed, capped;
+    long storedMotion;                      // what motion put in the bout after the cap (0 if not used)
     int place;
     final TreeMap<Long, Long> motionBySecond = new TreeMap<>();   // filled only when motion won
     final TreeMap<Long, Long> chipBySecond = new TreeMap<>();     // filled only in a vehicle: steps to take back
@@ -58,6 +75,8 @@ final class StepFusion {
         }
         active = true;
         stopped = false;
+        boutStartNs = ns;
+        anyStep = false;
         lastStepNs = ns;
         lastChipNs = ns;
         secs.clear();
@@ -89,6 +108,7 @@ final class StepFusion {
                 bucket(s)[1] += share;
             }
             lastChipNs = ns;
+            anyStep = true;
             if (ns > lastStepNs) lastStepNs = ns;
             if (stopped && ns > stopNs) stopped = false;          // a step after we stopped: still walking
         }
@@ -99,6 +119,7 @@ final class StepFusion {
     void motion(int n, long ns) {
         if (!active || stopped || n <= 0) return;
         bucket(ns / 1_000_000_000L)[0] += n;
+        anyStep = true;
         lastStepNs = ns;
     }
 
@@ -121,7 +142,8 @@ final class StepFusion {
     int tick(long nowNs) {
         if (!active) return IDLE;
         if (!stopped) {
-            if (nowNs - lastStepNs >= STOP_NS || nowNs - lastChipNs >= NO_CHIP_NS) {
+            if (nowNs - lastStepNs >= STOP_NS || nowNs - lastChipNs >= NO_CHIP_NS
+                    || (!anyStep && nowNs - boutStartNs >= FALSE_START_NS)) {
                 stopped = true;
                 stopNs = nowNs;
                 return STOPPED;
@@ -175,15 +197,20 @@ final class StepFusion {
         motionSteps = motion;
         boolean arKnown = vehicleAt != null;
         agreed = chip > 20 && Math.abs(motion - chip) <= 0.05 * chip;
+        // the cap: motion can only top up the chip by maxTopUp (and adds nothing when the chip saw nothing)
+        long capped_ = Math.min(motion, (long) Math.floor(chip * (1.0 + maxTopUp) + 1e-4));   // 1.05f is 1.0499999...
+        capped = capped_ < motion;
         if (place == Placement.HAND) {
-            usedMotion = motion > chip && !doubled && (arKnown || chipSees);
+            usedMotion = capped_ > chip && !doubled && (arKnown || chipSees);
         } else if (place == Placement.UNKNOWN) {
-            usedMotion = motion > chip && chipSees && !doubled;
+            usedMotion = capped_ > chip && chipSees && !doubled;
         } else {
             usedMotion = false;                     // covered, upright, swinging: the chip is better there
         }
 
 
+        storedMotion = usedMotion ? capped_ : 0;
+        if (usedMotion) motion = capped_;
         motionBySecond.clear();
         if (usedMotion) {
             // spread the bout's motion count over the seconds it happened, in proportion to the channel used
@@ -191,12 +218,17 @@ final class StepFusion {
             long chTotal = useRhythm ? rhythmRaw : motionRaw;
             double per = chTotal == 0 ? 0 : motion / (double) chTotal;
             double carry = 0;
+            long given = 0, lastSec = -1;
             for (Map.Entry<Long, long[]> e : secs.entrySet()) {
                 if (e.getValue()[ch] == 0) continue;
+                lastSec = e.getKey();
                 carry += e.getValue()[ch] * per;
                 long whole = Math.round(carry);
-                if (whole > 0) { motionBySecond.put(e.getKey(), whole); carry -= whole; }
+                if (whole > 0) { motionBySecond.put(e.getKey(), whole); carry -= whole; given += whole; }
             }
+            // rounding can leave a step over (or one too many): settle it on the last second so the sum is exact
+            if (lastSec >= 0 && given != motion) motionBySecond.merge(lastSec, motion - given, Long::sum);
+            motionBySecond.values().removeIf(v -> v <= 0);
         }
         active = false;
         stopped = false;
@@ -211,4 +243,31 @@ final class StepFusion {
         }
         return v;
     }
+
+    /**
+     * Motion's extra steps (motion minus chip) per 15-minute bucket, placed where motion counted them.
+     * Only the extra is stored, and added to the bucket's chip value: storing motion's full count and
+     * taking the larger source counted a walk twice when it crossed a bucket boundary and the chip
+     * (or Google) split it differently.
+     */
+    TreeMap<Long, Long> topUpPerBucket(java.util.function.LongUnaryOperator nsToWallMs) {
+        TreeMap<Long, Long> motion = new TreeMap<>(), out = new TreeMap<>();
+        if (!usedMotion) return out;
+        long total = 0;
+        for (Map.Entry<Long, Long> e : motionBySecond.entrySet()) {
+            motion.merge(quarterHour(nsToWallMs.applyAsLong(e.getKey() * 1_000_000_000L)), e.getValue(), Long::sum);
+            total += e.getValue();
+        }
+        long extra = total - chipSteps, given = 0;
+        if (extra <= 0) return out;
+        Long lastKey = motion.lastKey();
+        for (Map.Entry<Long, Long> e : motion.entrySet()) {
+            long n = e.getKey().equals(lastKey) ? extra - given : Math.round((double) extra * e.getValue() / total);
+            n = Math.min(n, extra - given);
+            if (n > 0) { out.put(e.getKey(), n); given += n; }
+        }
+        return out;
+    }
+
+    private static long quarterHour(long wallMs) { return wallMs - Math.floorMod(wallMs, 15 * 60_000L); }
 }

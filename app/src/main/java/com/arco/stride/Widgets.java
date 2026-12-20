@@ -8,10 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -99,7 +97,7 @@ public final class Widgets {
         float S = Math.min(W, H), k = clamp(S / (150 * d), 0.8f, 1.35f);
         float cx = W / 2f, cy = H / 2f, r = S * 0.38f;
         ring(cv, cx, cy, r, 3.4f * d, pc, p, d);
-        cv.drawText("STEPS", cx, cy - 20 * k * d, text(c, "Inter-600", 8.5f * k * d, p[FG2], Paint.Align.CENTER, 0.24f));
+        cv.drawText("Steps", cx, cy - 20 * k * d, text(c, "Inter-500", 11f * k * d, p[FG2], Paint.Align.CENTER, 0));
         Paint n = text(c, "SpaceGrotesk-400", 30 * k * d, p[FG], Paint.Align.CENTER, -0.035f);
         fit(n, fmt(s), r * 1.55f);
         cv.drawText(fmt(s), cx, cy + 10 * k * d, n);
@@ -120,8 +118,8 @@ public final class Widgets {
 
     private static void drawWide(Context c, Canvas cv, int W, int H, float d, int[] p, long s, float pc, int goal) {
         float pad = Math.min(24 * d, W * 0.07f), base = H / 2f + 2 * d;
-        Paint label = text(c, "Inter-600", 8.5f * d, p[FG2], Paint.Align.RIGHT, 0.24f);
-        String of = "OF " + fmt(goal);
+        Paint label = text(c, "Inter-500", 11f * d, p[FG2], Paint.Align.RIGHT, 0);
+        String of = "of " + fmt(goal);
         Paint n = text(c, "SpaceGrotesk-400", 28 * d, p[FG], Paint.Align.LEFT, -0.035f);
         fit(n, fmt(s), W - 2 * pad - label.measureText(of) - 12 * d);
         cv.drawText(fmt(s), pad, base, n);
@@ -146,7 +144,7 @@ public final class Widgets {
         cv.drawText(pct, cx, cy + 6 * d, text(c, "SpaceGrotesk-400", 17 * d, p[FG], Paint.Align.CENTER, -0.02f));
 
         float maxW = cx - D / 2f - pad - 12 * d;
-        cv.drawText("TODAY", pad, 22 * d + 8 * d, text(c, "Inter-600", 8.5f * d, p[FG2], Paint.Align.LEFT, 0.24f));
+        cv.drawText("Today", pad, 22 * d + 8 * d, text(c, "Inter-500", 11f * d, p[FG2], Paint.Align.LEFT, 0));
         Paint n = text(c, "SpaceGrotesk-400", 40 * d, p[FG], Paint.Align.LEFT, -0.04f);
         fit(n, fmt(s), maxW);
         float base = H / 2f + 12 * d;
@@ -169,8 +167,7 @@ public final class Widgets {
                 cv.drawCircle(x, y, 2.25f * d, dot);
             } else {
                 dot.setColor(today ? p[A2] : hit ? p[A1] : p[TRACK]);
-                if (today) dot.setShadowLayer(4 * d, 0, 0, p[A2]);
-                cv.drawCircle(x, y, 3 * d, dot);
+                                cv.drawCircle(x, y, 3 * d, dot);
             }
         }
     }
@@ -187,7 +184,7 @@ public final class Widgets {
         dr.draw(cv);
         Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
         g.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN));
-        g.setShader(new LinearGradient(x, y, x + size, y + size, p[A2], p[A1], Shader.TileMode.CLAMP));
+        g.setColor(p[A1]);
         cv.drawRect(box, g);
         cv.restoreToCount(layer);
     }
@@ -216,7 +213,7 @@ public final class Widgets {
         a.setStyle(Paint.Style.STROKE);
         a.setStrokeWidth(sw);
         a.setStrokeCap(Paint.Cap.ROUND);
-        a.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, p[A2], p[A1], Shader.TileMode.CLAMP));
+        a.setColor(p[A1]);
         cv.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -90, 360 * pc, false, a);
         double ang = Math.toRadians(-90 + 360 * pc);
         tip(cv, cx + r * (float) Math.cos(ang), cy + r * (float) Math.sin(ang), d, p[A2]);
@@ -229,7 +226,7 @@ public final class Widgets {
         if (pc <= 0.004f) return;
         float xe = x0 + (x1 - x0) * pc;
         Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
-        f.setShader(new LinearGradient(x0, y, x1, y, p[A1], p[A2], Shader.TileMode.CLAMP));
+        f.setColor(p[A1]);
         cv.drawRoundRect(new RectF(x0, y - h / 2, xe, y + h / 2), h / 2, h / 2, f);
         tip(cv, xe, y, d, p[A2]);
     }
@@ -237,7 +234,6 @@ public final class Widgets {
     private static void tip(Canvas cv, float x, float y, float d, int glow) {
         Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
         g.setColor(0xFFFFFFFF);
-        g.setShadowLayer(5 * d, 0, 0, glow);
         cv.drawCircle(x, y, 3.1f * d, g);
     }
 

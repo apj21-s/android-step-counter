@@ -6,6 +6,8 @@
   const fmt = n => Math.round(n).toLocaleString('en-US');
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAYF = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONF = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const app = $('#app'), home = $('#home');
   const A = window.Android, DEVICE = !!A;
@@ -19,7 +21,7 @@
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const S = { goal: 8000, height: 175, steps: 0, day: today0, history: [],
-    live: true, amoled: false, haptics: true, boost: true, share: false, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
+    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
   // On the phone, real data comes from the app; in the laptop preview, fake history.
   function loadHistory(st) {
     const map = new Map(st.history), first = parseDay(st.firstDay), out = [];
@@ -30,7 +32,7 @@
     return out;
   }
   function loadDevice(st) {
-    Object.assign(S, { goal: st.goal, height: st.height, amoled: st.amoled, haptics: st.haptics, boost: st.boost, share: st.share, hours: st.hours, steps: st.steps });
+    Object.assign(S, { goal: st.goal, height: st.height, amoled: st.amoled, haptics: st.haptics, boost: st.boost, share: st.share, walklog: st.walklog, hours: st.hours, steps: st.steps });
     S.day = parseDay(st.today);
     S.history = loadHistory(st);
   }
@@ -82,29 +84,24 @@
     el.setAttribute('aria-label', text);
   }
 
-  // ---------- Ring (spring motion) ----------
+  // ---------- Ring (critically damped: no overshoot) ----------
   const R = 128, C = 2 * Math.PI * R;
-  const arc = $('#arc'), arcGlow = $('#arcGlow'), tip = $('#tip'), tipPulse = $('#tipPulse');
-  for (const c of [arc, arcGlow]) { c.style.strokeDasharray = C; c.style.strokeDashoffset = C; }
+  const arc = $('#arc'), arc2 = $('#arc2');
+  for (const c of [arc, arc2]) { c.style.strokeDasharray = C; c.style.strokeDashoffset = C; }
   let tk = '';
   for (let i = 0; i < 60; i++) {
-    const a = i / 60 * 2 * Math.PI - Math.PI / 2, r1 = 147, r2 = i % 5 ? 143 : 140;
+    const a = i / 60 * 2 * Math.PI - Math.PI / 2, r1 = 148, r2 = i % 5 ? 144 : 141;
     tk += `<line x1="${150 + r1 * Math.cos(a)}" y1="${150 + r1 * Math.sin(a)}" x2="${150 + r2 * Math.cos(a)}" y2="${150 + r2 * Math.sin(a)}"${i % 5 ? '' : ' class="major"'}/>`;
   }
   $('#ticks').innerHTML = tk;
   const tickEls = [...$('#ticks').children];
 
   function drawRing(p) {
-    const pc = clamp(p, 0, 1), off = C * (1 - pc);
-    arc.style.strokeDashoffset = off; arcGlow.style.strokeDashoffset = off;
-    const a = pc * 2 * Math.PI - Math.PI / 2, x = 150 + R * Math.cos(a), y = 150 + R * Math.sin(a);
-    for (const t of [tip, tipPulse]) { t.setAttribute('cx', x); t.setAttribute('cy', y); }
-    const vis = pc > 0.004;
-    tip.style.opacity = vis ? 1 : 0; tipPulse.style.display = vis ? '' : 'none';
-    arc.style.opacity = vis ? 1 : 0; arcGlow.style.visibility = vis ? 'visible' : 'hidden';
-    const lit = Math.round(pc * 60);
+    const p1 = clamp(p, 0, 1), p2 = clamp(p - 1, 0, 1);
+    arc.style.strokeDashoffset = C * (1 - p1); arc.style.opacity = p1 > 0.004 ? 1 : 0;
+    arc2.style.strokeDashoffset = C * (1 - p2); arc2.style.opacity = p2 > 0.004 ? 1 : 0;
+    const lit = Math.round(p1 * 60);
     tickEls.forEach((t, i) => t.classList.toggle('lit', i < lit));
-    $('#bgGlow').style.opacity = 0.12 + 0.55 * pc;
   }
   const ring = { p: 0, v: 0, target: 0 };
   let raf = 0, lastT = 0;
@@ -113,7 +110,7 @@
     const dt = lastT ? Math.min(0.032, (ts - lastT) / 1000) : 0.016;
     lastT = ts;
     if (reduce) { ring.p = ring.target; ring.v = 0; }
-    else { ring.v += (90 * (ring.target - ring.p) - 15 * ring.v) * dt; ring.p += ring.v * dt; }
+    else { ring.v += (90 * (ring.target - ring.p) - 19 * ring.v) * dt; ring.p += ring.v * dt; }
     if (Math.abs(ring.target - ring.p) < 0.0005 && Math.abs(ring.v) < 0.0005) {
       ring.p = ring.target; ring.v = 0; drawRing(ring.p); raf = 0; lastT = 0; return;
     }
@@ -121,49 +118,15 @@
     raf = requestAnimationFrame(tick);
   }
 
-  // ---------- Goal burst ----------
-  const cv = $('#burst'), g2 = cv.getContext('2d');
-  let bRaf = 0;
-  function burst() {
-    if (reduce) return;
-    const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-    cv.width = w * dpr; cv.height = h * dpr; g2.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = w / 2, cy = h / 2, r = R * (290 / 300), cs = getComputedStyle(document.documentElement), cols = ['--crimson', '--neon', '--glow'].map(v => cs.getPropertyValue(v).trim()).concat('#ffffff');
-    const parts = Array.from({ length: 96 }, (_, i) => {
-      const a = Math.random() * Math.PI * 2, sp = 50 + Math.random() * 230;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        life: 0, max: 0.8 + Math.random() * 0.9, size: 1.3 + Math.random() * 2.8, c: cols[i % 4] };
-    });
-    let lt = 0;
-    cancelAnimationFrame(bRaf);
-    const step = ts => {
-      const dt = lt ? Math.min(0.033, (ts - lt) / 1000) : 0.016; lt = ts;
-      g2.clearRect(0, 0, w, h); g2.globalCompositeOperation = 'lighter';
-      let alive = 0;
-      for (const p of parts) {
-        p.life += dt; if (p.life > p.max) continue; alive++;
-        p.vx *= 0.955; p.vy = p.vy * 0.955 + 150 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-        const k = 1 - p.life / p.max;
-        g2.globalAlpha = k; g2.fillStyle = p.c;
-        g2.beginPath(); g2.arc(p.x, p.y, p.size * (0.5 + 0.5 * k), 0, Math.PI * 2); g2.fill();
-      }
-      g2.globalAlpha = 1;
-      if (alive) bRaf = requestAnimationFrame(step); else g2.clearRect(0, 0, w, h);
-    };
-    bRaf = requestAnimationFrame(step);
-  }
-
   // ---------- Feedback ----------
   let toastT = 0;
-  function toast(html) {
-    const t = $('#toast'); t.innerHTML = html; t.classList.add('show');
+  function toast(text) {
+    const t = $('#toast'); t.textContent = text; t.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400);
   }
   function buzz(ms = 14) {
     if (!S.haptics) return;
     try { if (DEVICE) A.vibrate(ms); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* unsupported */ }
-    if (reduce) return;
-    app.classList.remove('nudge'); void app.offsetWidth; app.classList.add('nudge');
   }
   function checkHits(silent) {
     const pc = S.steps / S.goal * 100;
@@ -172,28 +135,27 @@
       if (pc < m || S.hit.has(m)) continue;
       S.hit.add(m);
       if (silent) continue;
-      if (m === 100) { burst(); buzz(30); toast(`<svg><use href="#flame"/></svg><span>Goal reached · ${fmt(S.goal)} steps</span>`); }
-      else { buzz(); toast(`<span class="tdot"></span><span>${m}% of today's goal</span>`); }
+      if (m === 100) { buzz(30); toast(`Goal reached, ${fmt(S.goal)} steps`); }
+      else buzz();
     }
   }
 
   // ---------- Render ----------
   function render(silent = false) {
-    const s = S.steps, pc = s / S.goal, d = S.day, st = streak();
+    const v = viewed(), s = v.steps, pc = s / S.goal, d = S.day, st = streak();
     roll($('#stepCount'), fmt(s));
     roll($('#kmV'), km(s).toFixed(2));
     roll($('#kcalV'), fmt(kcal(s)));
     roll($('#minV'), fmt(mins(s)));
     $('#goalLabel').textContent = fmt(S.goal);
     $('#pctLabel').textContent = Math.floor(pc * 100) + '%';
-    $('#streakChip').textContent = st + (st === 1 ? ' day' : ' days');
-    $('#dateLabel').textContent = `${DAY[d.getDay()]} · ${d.getDate()} ${MON[d.getMonth()]}`;
+    $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
+    renderMonthDial();
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
       $('#calDay').textContent = d.getDate();
     }
     app.classList.toggle('done', s >= S.goal);
-    app.classList.toggle('empty-state', s === 0);
     setRingTarget(pc);
     checkHits(silent);
     renderHours();
@@ -202,21 +164,182 @@
     if (S.view === 'history') renderHistory(false);
     const sl = $('#stepSlider');
     if (sl) {
-      if (document.activeElement !== sl) { sl.value = Math.min(s, sl.max); fillRange(sl); }
-      $('#sliderVal').textContent = fmt(s);
+      if (document.activeElement !== sl) { sl.value = Math.min(S.steps, sl.max); fillRange(sl); }
+      $('#sliderVal').textContent = fmt(S.steps);
     }
   }
 
+  // ---------- Day ruler: a tape of days sliding under a fixed needle ----------
+  // Like a compass heading strip or a camera zoom dial: the needle stays in the middle, you drag the
+  // tape, and the day under the needle fills the whole Today screen. Each day crossing the needle
+  // gives a light tick (sound + haptic); weeks, months and today are notches with a firmer tock.
+  // A flick coasts with friction and settles on the nearest day; past either end it pulls like a
+  // rubber band. Ticks grow near the needle and fade toward the edges.
+  const ruler = $('#monthDial');
+  const D = 15;                                   // px per day
+  let rSel = null, rAnim = 0, pos = 0, tapeKey = '', tapeTicks = [];
+  const hourCache = new Map();
+  const dayBack = i => { const d = new Date(S.day); d.setDate(d.getDate() - i); return d; };
+  const maxBack = () => Math.max(30, S.history.length);
+  /** What the Today screen shows: the day under the needle, or today. */
+  function viewed() {
+    if (!rSel) return { steps: S.steps, today: true, date: S.day };
+    const m = S.history.find(x => x.date.toDateString() === rSel.toDateString());
+    return { steps: m ? m.steps : 0, date: rSel };
+  }
+  function buildTape() {
+    const map = new Map(S.history.map(x => [x.date.toDateString(), x.steps])), n = maxBack();
+    let h = '';
+    tapeTicks = [];
+    for (let i = 0; i <= n; i++) {
+      const d = dayBack(i), steps = i === 0 ? S.steps : map.get(d.toDateString()) || 0, x = -i * D;
+      const notch = i === 0 || d.getDay() === 1 || d.getDate() === 1;
+      const cls = i === 0 ? 'today' : steps >= S.goal ? 'goal' : steps > 0 ? 'past' : 'none';
+      h += `<line class="${cls}${notch ? ' notch' : ''}" x1="${x}" x2="${x}" y1="0" y2="0"/>`;
+      if (d.getDate() === 1) h += `<text class="mon" x="${x}" y="45">${MON[d.getMonth()]}</text>`;
+      else if (d.getDay() === 1) {
+        const left = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate();
+        if (d.getDate() > 3 && left > 2) h += `<text x="${x}" y="45">${d.getDate()}</text>`;   // keep clear of month labels
+      }
+      tapeTicks.push({ notch });
+    }
+    const W = ruler.clientWidth || 350;
+    ruler.innerHTML = `<defs><linearGradient id="rfade"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".22" stop-color="#fff"/><stop offset=".78" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <mask id="rmask"><rect width="${W}" height="52" fill="url(#rfade)"/></mask></defs>
+      <g mask="url(#rmask)"><g id="tape">${h}</g></g><line class="needle" x1="${W / 2}" x2="${W / 2}" y1="0" y2="36"/>`;
+  }
+  function placeTape() {
+    const key = `${S.history.length}|${S.goal}|${S.day.toDateString()}|${S.steps >= S.goal}|${ruler.clientWidth}`;
+    if (key !== tapeKey) { tapeKey = key; buildTape(); }
+    const W = ruler.clientWidth || 350, cx = W / 2, g = $('#tape', ruler);
+    g.setAttribute('transform', `translate(${cx + pos * D} 0)`);
+    // lens: ticks grow near the needle
+    const lines = g.querySelectorAll('line');
+    lines.forEach((l, i) => {
+      const dist = Math.abs(i - pos), near = Math.exp(-dist * dist / 6);
+      const base = tapeTicks[i].notch ? 14 : 8, len = base + near * 12;
+      l.setAttribute('y1', 34 - len); l.setAttribute('y2', 34);
+    });
+  }
+  function renderMonthDial() { placeTape(); renderDateLine(); }
+  function renderDateLine() {
+    const v = viewed(), dt = v.date, len = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate(), el = $('#dateLabel');
+    el.innerHTML = `<span class="dl-mon">${MONF[dt.getMonth()]}</span><span class="dl-day${v.today ? '' : ' other'}">${dt.getDate()}</span><span class="dl-of">/${len}</span>`;
+    el.setAttribute('aria-label', `${MONF[dt.getMonth()]}, day ${dt.getDate()} of ${len}`);
+    $('#dayName').textContent = DAYF[dt.getDay()];
+    app.classList.toggle('scrub', !v.today);
+  }
+
+  // ---- Sound: a compass-like tick per day and a rounder tock on notches, synthesized (no files) ----
+  let actx = null, lastSound = 0;
+  function blip(f0, f1, ms, vol, type) {
+    const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + ms / 1000);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.0015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + ms / 1000 + 0.01);
+  }
+  function sound(strong, speed) {
+    if (!S.rulerSound) return;
+    const now = performance.now();
+    if (now - lastSound < 22 && !strong) return;      // a fast flick shouldn't buzz
+    lastSound = now;
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const quiet = 1 / (1 + speed * 1.5);             // softer while spinning fast
+      if (strong) { blip(1150, 560, 38, 0.2 * quiet + 0.05, 'triangle'); blip(2600, 1800, 8, 0.05, 'sine'); }
+      else blip(2300 + Math.random() * 120, 1500, 13, 0.1 * quiet + 0.02, 'sine');
+      // battery: a running AudioContext keeps the phone's audio output awake, so let it sleep when quiet
+      clearTimeout(audioIdle);
+      audioIdle = setTimeout(() => { if (actx && actx.state === 'running') actx.suspend(); }, 1500);
+    } catch (e) { /* no audio */ }
+  }
+  let audioIdle = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden && actx && actx.state === 'running') actx.suspend(); });
+  function haptic(strong) {
+    if (!S.haptics) return;
+    try { if (DEVICE) (strong ? A.tickStrong : A.tick).call(A); else if (navigator.vibrate) navigator.vibrate(strong ? 10 : 4); } catch (e) { /* older bridge */ }
+  }
+
+  /** Move the tape to `p` days back (float). A new day under the needle re-renders the screen. */
+  function setPos(p, speed = 0) {
+    pos = p;
+    const i = clamp(Math.round(p), 0, maxBack()), cur = rSel ? Math.round((S.day - rSel) / 864e5) : 0;
+    if (i !== cur) {
+      const notch = tapeTicks[i] && tapeTicks[i].notch;
+      sound(notch, speed); haptic(notch);
+      rSel = i === 0 ? null : dayBack(i);
+      render(true);
+    } else placeTape();
+  }
+  const rubber = p => { const m = maxBack(); return p < 0 ? p * 0.35 : p > m ? m + (p - m) * 0.35 : p; };
+  function glideTo(target, dur) {
+    cancelAnimationFrame(rAnim);
+    const from = pos, t0 = performance.now();
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      setPos(from + (target - from) * e);
+      if (k < 1) rAnim = requestAnimationFrame(step); else setPos(target);
+    };
+    rAnim = requestAnimationFrame(step);
+  }
+  let dragX = 0, dragPos = 0, rLastX = 0, rLastT = 0, vel = 0;
+  const localX = e => { const r = ruler.getBoundingClientRect(); return (e.clientX - r.left) / (r.width / ruler.clientWidth); };
+  ruler.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(rAnim); ruler.setPointerCapture(e.pointerId);
+    dragX = rLastX = localX(e); dragPos = pos; rLastT = e.timeStamp; vel = 0;
+  });
+  ruler.addEventListener('pointermove', e => {
+    if (!ruler.hasPointerCapture(e.pointerId)) return;
+    const x = localX(e), dt = Math.max(1, e.timeStamp - rLastT);
+    vel = 0.7 * vel + 0.3 * ((x - rLastX) / D) / dt;       // days per ms, smoothed
+    rLastX = x; rLastT = e.timeStamp;
+    setPos(rubber(dragPos + (x - dragX) / D), Math.abs(vel) * 60);
+  });
+  function release(e) {
+    const m = maxBack();
+    if (pos < 0 || pos > m) { glideTo(clamp(Math.round(pos), 0, m), 260); return; }
+    let v = (reduce || (e && e.timeStamp - rLastT > 80)) ? 0 : vel, t0 = performance.now();
+    if (Math.abs(v) < 0.004) { glideTo(Math.round(pos), 160); return; }
+    // flick: coast with friction, then settle on the nearest day
+    const step = now => {
+      const dt = Math.min(32, now - t0); t0 = now;
+      let p = pos + v * dt; v *= Math.pow(0.9945, dt);
+      if (p < 0 || p > m) { glideTo(clamp(Math.round(p), 0, m), 260); return; }
+      setPos(p, Math.abs(v) * 60);
+      if (Math.abs(v) > 0.0015) rAnim = requestAnimationFrame(step); else glideTo(Math.round(pos), 180);
+    };
+    rAnim = requestAnimationFrame(step);
+  }
+  ruler.addEventListener('pointerup', release);
+  ruler.addEventListener('pointercancel', () => release(null));
+  $('#backToday').addEventListener('click', () => glideTo(0, reduce ? 1 : Math.min(900, 250 + pos * 18)));
+  addEventListener('resize', () => { tapeKey = ''; placeTape(); });
+
   // ---------- Today by hour ----------
   const HOUR_SHAPE = [0, 0, 0, 0, 0, 0, 1, 4, 8, 5, 3, 3, 6, 4, 3, 3, 4, 7, 9, 6, 3, 2, 1, 0];
+  function hoursFor(date) {
+    const iso = isoDay(date);
+    if (DEVICE) {
+      if (!hourCache.has(iso)) { let a = []; try { a = JSON.parse(A.dayHours(iso)); } catch (e) { /* older bridge */ } hourCache.set(iso, a); }
+      return hourCache.get(iso);
+    }
+    // laptop preview: that day's steps over a typical day, varied by date
+    const m = S.history.find(x => x.date.toDateString() === date.toDateString()), total = m ? m.steps : 0, k = date.getDate();
+    const w = HOUR_SHAPE.map((x, i) => x * (0.5 + ((k * 7 + i * 13) % 10) / 10)), sum = w.reduce((a, b) => a + b, 0);
+    return w.map(x => Math.round(total * x / sum));
+  }
   function renderHours() {
     const el = $('#hours'); if (!el) return;
-    let hrs = S.hours;
-    const nowH = new Date().getHours();
-    if (!hrs || !DEVICE) {          // laptop preview: spread today's steps over a typical day
-      const w = HOUR_SHAPE.map((v, i) => (i <= nowH ? v : 0)), sum = w.reduce((a, b) => a + b, 0) || 1;
-      hrs = w.map(v => Math.round(S.steps * v / sum));
+    const v = viewed();
+    let hrs = v.today ? S.hours : hoursFor(v.date);
+    const nowH = v.today ? new Date().getHours() : -1;
+    if (v.today && (!hrs || !DEVICE)) {          // laptop preview: spread today's steps over a typical day
+      const w = HOUR_SHAPE.map((x, i) => (i <= nowH ? x : 0)), sum = w.reduce((a, b) => a + b, 0) || 1;
+      hrs = w.map(x => Math.round(S.steps * x / sum));
     }
+    if (!hrs || hrs.length !== 24) hrs = new Array(24).fill(0);
     const max = Math.max(1, ...hrs);
     if (el.children.length !== hrs.length) el.innerHTML = '<i></i>'.repeat(hrs.length);
     [...el.children].forEach((b, i) => {
@@ -225,6 +348,9 @@
       b.classList.toggle('now', i === nowH);
       b.title = `${i}:00 · ${fmt(hrs[i])} steps`;
     });
+    const top = hrs.indexOf(Math.max(...hrs)), h12 = h => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`;
+    $('#hoursNote').innerHTML = hrs[top] > 0 ? `Most active ${h12(top).split(' ')[0]} to ${h12(top + 1)}, <b>${fmt(hrs[top])}</b>`
+      : v.today ? 'No steps yet today' : 'No steps that day';
   }
 
   // ---------- Widgets (no animation, like real widgets) ----------
@@ -298,33 +424,43 @@
       b._d = d;
     });
     $('#goalLine').style.bottom = (S.goal / max * 100) + '%';
-    const sum = list.reduce((a, d) => a + d.steps, 0);
+    const sum = list.reduce((a, d) => a + d.steps, 0), avg = sum / list.length;
     const best = list.reduce((a, d) => (d.steps > a.steps ? d : a), list[0]);
-    $('#hStreak').textContent = streak();
+    const st = streak();
+    $('#hStreak').textContent = st; $('#hStreakU').textContent = st === 1 ? 'day' : 'days';
     $('#hBest').textContent = fmt(best.steps);
-    $('#hAvg').textContent = fmt(sum / list.length);
-    $('#hRangeLabel').textContent = `Last ${S.range} days`;
+    $('#hBestDate').textContent = best.today ? 'Today,' : `${DAY[best.date.getDay()]} ${best.date.getDate()} ${MON[best.date.getMonth()]},`;
+    $('#hAvg').textContent = fmt(avg);
+    $('#hRangeLabel').textContent = `a day, last ${S.range} days`;
+    $('#goalLineLabel').textContent = fmt(S.goal);
+    const prev = days().slice(-2 * S.range, -S.range), dl = $('#hDelta');
+    if (prev.length === S.range) {
+      const pa = prev.reduce((a, d) => a + d.steps, 0) / prev.length, ch = pa ? Math.round((avg - pa) / pa * 100) : 0;
+      dl.textContent = pa ? `${ch >= 0 ? '+' : '−'}${Math.abs(ch)}% vs previous ${S.range}` : '';
+      dl.className = 'delta' + (ch > 0 ? ' up' : '');
+    } else dl.textContent = '';
     renderHeat();
   }
   function renderHeat() {
     const map = new Map(days().map(d => [d.date.toDateString(), d]));
-    const t = S.day, dow = (t.getDay() + 6) % 7;
-    const start = new Date(t); start.setDate(t.getDate() - dow - 28);
-    let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dow">${x}</span>`).join('');
-    for (let i = 0; i < 35; i++) {
-      const d = new Date(start); d.setDate(start.getDate() + i);
-      const rec = map.get(d.toDateString());
-      let cls = 'c';
+    const t = S.day, first = new Date(t.getFullYear(), t.getMonth(), 1), lead = (first.getDay() + 6) % 7;
+    const len = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dow">${x}</span>`).join('') + '<span></span>'.repeat(lead);
+    let hit = 0;
+    for (let n = 1; n <= len; n++) {
+      const d = new Date(t.getFullYear(), t.getMonth(), n), rec = map.get(d.toDateString());
+      let cls = 'd', k = 0;
       if (d > t) cls += ' future';
       else if (rec) {
         const r = rec.steps / S.goal;
-        cls += r >= 1 ? ' l4' : r >= 0.8 ? ' l3' : r >= 0.5 ? ' l2' : r > 0 ? ' l1' : '';
+        if (r >= 1) { cls += ' goal'; hit++; } else k = Math.round(8 + r * 40);
         if (rec.today) cls += ' today';
       }
-      h += `<span class="${cls}" title="${d.getDate()} ${MON[d.getMonth()]}${rec ? ': ' + fmt(rec.steps) + ' steps' : ''}"></span>`;
+      h += `<span class="${cls}" style="--k:${k}%" title="${n} ${MON[d.getMonth()]}${rec ? ': ' + fmt(rec.steps) + ' steps' : ''}">${n}</span>`;
     }
     $('#heat').innerHTML = h;
-    $('#heatTitle').textContent = `${start.getDate()} ${MON[start.getMonth()]} – ${t.getDate()} ${MON[t.getMonth()]}`;
+    $('#heatTitle').textContent = MONF[t.getMonth()];
+    $('#heatNote').innerHTML = `<b>${hit}</b> of ${t.getDate()} days at goal`;
   }
   $('#chart').addEventListener('click', e => {
     const b = e.target.closest('.bar'), tipEl = $('#barTip');
@@ -334,7 +470,7 @@
     const d = b._d;
     const label = d.today ? 'Today' : `${DAY[d.date.getDay()]} ${d.date.getDate()} ${MON[d.date.getMonth()]}`;
     tipEl.innerHTML = `<b>${fmt(d.steps)}</b>${label} · ${km(d.steps).toFixed(1)} km`;
-    const card = $('.chart-card'), br = b.getBoundingClientRect(), cr = card.getBoundingClientRect();
+    const card = $('.chart-wrap'), br = b.getBoundingClientRect(), cr = card.getBoundingClientRect();
     const scale = cr.width / card.offsetWidth;
     tipEl.style.left = clamp((br.left + br.width / 2 - cr.left) / scale, 70, card.offsetWidth - 70) + 'px';
     tipEl.classList.add('show');
@@ -358,7 +494,6 @@
       el.classList.toggle('left', i < to);
     });
     $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === v));
-    $('.tab-ind').style.transform = `translateX(${to * 100}%)`;
     S.view = v;
     if (v === 'history') renderHistory(true);
   }
@@ -399,6 +534,8 @@
     if (DEVICE && key === 'haptics') A.setHaptics(on);
     if (DEVICE && key === 'boost') A.setBoost(on);
     if (DEVICE && key === 'share') A.setShare(on);
+    if (DEVICE && key === 'walklog') A.setWalkLog(on);
+    if (key === 'rulerSound') try { localStorage.setItem('stride-ruler-sound', on ? '1' : '0'); } catch (e) { /* storage blocked */ }
   }
   $$('.switch').forEach(sw => sw.addEventListener('click', () => setSwitch(sw.dataset.key, sw.getAttribute('aria-checked') !== 'true')));
 
@@ -464,14 +601,41 @@
     custom.classList.toggle('on', !preset); custom.style.setProperty('--c', hex);
     $('#accentName').textContent = preset ? preset.dataset.n : hex.toUpperCase();
     $('#customColor').value = hex;
+    if (document.activeElement !== $('#hexInput')) $('#hexInput').value = hex.slice(1).toUpperCase();
+    $('#hexInput').classList.remove('bad'); $('#hexHint').textContent = '';
     try { localStorage.setItem('stride-accent', hex); } catch (e) { /* storage blocked */ }
     if (DEVICE) A.setAccent(hex, a2, glow);
   }
   $$('.sw[data-c]').forEach(x => x.addEventListener('click', () => setAccent(x.dataset.c)));
   $('#customColor').addEventListener('input', e => setAccent(e.target.value));
+  // Hex code: 6 digits (or 3, expanded), with or without #; applied as soon as it's complete
+  const parseHex = v => {
+    v = v.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map(c => c + c).join('');
+    return /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : null;
+  };
+  const hexIn = $('#hexInput');
+  hexIn.addEventListener('input', () => {
+    hexIn.value = hexIn.value.replace(/[^0-9a-f#]/gi, '').toUpperCase();
+    const h = hexIn.value.replace(/^#/, '').length === 6 ? parseHex(hexIn.value) : null;
+    if (h) setAccent(h);
+  });
+  const commitHex = () => {
+    const h = parseHex(hexIn.value);
+    if (h) { setAccent(h); hexIn.value = h.slice(1).toUpperCase(); hexIn.blur(); }
+    else { hexIn.classList.add('bad'); $('#hexHint').textContent = 'Use 6 hex digits, like DC143C'; }
+  };
+  hexIn.addEventListener('keydown', e => { if (e.key === 'Enter') commitHex(); });
+  hexIn.addEventListener('focus', () => document.body.classList.add('typing'));
+  hexIn.addEventListener('blur', () => {
+    document.body.classList.remove('typing');
+    if (parseHex(hexIn.value)) commitHex(); else { hexIn.value = $('#customColor').value.slice(1).toUpperCase(); hexIn.classList.remove('bad'); $('#hexHint').textContent = ''; }
+  });
   let savedAccent = null;
   try { savedAccent = localStorage.getItem('stride-accent'); } catch (e) { /* storage blocked */ }
   setAccent(DS ? DS.accent : /^#[0-9a-f]{6}$/i.test(savedAccent || '') ? savedAccent : '#DC143C');
+
+  try { if (localStorage.getItem('stride-ruler-sound') === '0') setSwitch('rulerSound', false); } catch (e) { /* storage blocked */ }
 
   // ---------- Panel (laptop preview only) ----------
   if (!DEVICE) {
@@ -493,10 +657,10 @@
     S.history.push({ date: S.day, steps: S.steps });
     if (S.history.length > 60) S.history.shift();
     const d = new Date(S.day); d.setDate(d.getDate() + 1);
-    S.day = d; S.steps = 0; pending = 0; S.hit.clear();
+    S.day = d; S.steps = 0; pending = 0; S.hit.clear(); rSel = null; pos = 0;
     render(true);
     if (S.view === 'history') renderHistory(true);
-    toast('<span class="tdot"></span><span>New day · counter reset at midnight</span>');
+    toast('New day, counter reset at midnight');
   });
   $('#resetDay').addEventListener('click', () => { S.steps = 0; pending = 0; render(true); });
   }
@@ -514,10 +678,56 @@
 
   // ---------- Splash ----------
   function splash(then) {
-    const sp = $('#splash');
-    sp.innerHTML = sp.innerHTML;               // restarts the CSS animations
+    const sp = $('#splash'), feet = $('#spFeet'), bg = $('.sp-bg', sp), HALF = 152.9 / 2;
+    sp.getAnimations({ subtree: true }).forEach(a => a.cancel());
     sp.classList.remove('hide');
-    setTimeout(() => { sp.classList.add('hide'); then(); }, reduce ? 150 : 1500);
+    // sizes are read when used: on a cold start the page can run before the WebView has its size
+    const width = () => app.clientWidth || innerWidth || screen.width;
+    let cy = -1;
+    const place = () => {
+      if (cy < 0) cy = (app.clientHeight || innerHeight) / 2;
+      feet.style.left = (width() / 2 - HALF) + 'px'; feet.style.top = (cy - HALF) + 'px';
+    };
+    place();
+    const finish = () => { sp.classList.add('hide'); sp.getAnimations({ subtree: true }).forEach(a => a.cancel()); };
+    if (reduce) { then(); setTimeout(finish, 150); return; }
+    const out = 'cubic-bezier(.2,.7,.2,1)';
+    const go = () => {
+      // 1. press: back foot then front foot fill with the accent, sole dips, toes ripple big to small
+      $$('.foot', feet).forEach((f, i) => {
+        const d = i * 280;
+        setTimeout(() => { if (S.haptics) try { if (DEVICE) A.tick(); else if (navigator.vibrate) navigator.vibrate(4); } catch (e) { /* older bridge */ } }, d);
+        $('.sole', f).animate([{ transform: 'scale(1)' }, { transform: 'scale(.93)', offset: .4 }, { transform: 'scale(1)' }], { duration: 380, delay: d, easing: 'ease-out' });
+        $('.sole .ac', f).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: d, easing: out, fill: 'forwards' });
+        $$('.toe', f).forEach((t, k) => {
+          const td = d + 120 + k * 55;
+          t.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.4)', offset: .45 }, { transform: 'scale(1)' }], { duration: 320, delay: td, easing: 'ease-out' });
+          $('.ac', t).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: td, fill: 'forwards' });
+        });
+      });
+      // 2. step in: the feet shrink into the middle of the ring while Today comes up underneath
+      // measured when the step starts, after fonts and today's numbers have settled the layout
+      setTimeout(() => {
+        const W = width(), a = app.getBoundingClientRect(), k = a.width / W, r = $('svg.ring').getBoundingClientRect();
+        place();
+        const dx = ((r.left + r.width / 2) - a.left) / k - W / 2, dy = ((r.top + r.height / 2) - a.top) / k - cy;
+        feet.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: .72 }, { transform: `translate(${dx}px, ${dy}px) scale(.18)`, opacity: 0 }],
+          { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+        bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' });
+      }, 1050);
+      setTimeout(then, 1050);
+      setTimeout(finish, 1750);
+    };
+    if (!DEVICE) { setTimeout(go, 300); return; }
+    // phone: Android keeps its own splash up until this frame is ready, then the two line up exactly
+    let tries = 0;
+    const ready = () => {
+      let y = -1; try { y = A.splashY(); } catch (e) { /* older bridge */ }
+      if ((y <= 0 || !app.clientWidth) && tries++ < 60) { setTimeout(ready, 16); return; }
+      if (y > 0) { cy = y - app.getBoundingClientRect().top; place(); }
+      setTimeout(() => { try { A.splashReady(); } catch (e) { /* older bridge */ } setTimeout(go, 90); }, 34);
+    };
+    ready();
   }
   if ($('#replay')) $('#replay').addEventListener('click', () => {
     go('today');
@@ -536,7 +746,8 @@
     document.documentElement.style.setProperty('--s', s.toFixed(3));
   }
   addEventListener('resize', fit);
-  fit(); clock(); setInterval(clock, 15000);
+  fit(); clock();
+  if (!DEVICE) setInterval(clock, 15000);          // the fake status bar only exists in the laptop preview
   fillRange(goalRange);
 
   // ---------- Phone: settings from storage, live updates, notices ----------
@@ -550,16 +761,69 @@
     const SRC = { recording: 'Google Recording API · low power, works when Stride is closed', counter: 'Phone step counter',
       detector: 'Phone step detector', accel: 'Motion detector (this phone has no step sensor)', none: 'No step sensor found' };
     $('#sourceHint').textContent = (SRC[st.source] || st.source) + (st.boost && st.source !== 'accel' ? ' + Max accuracy' : '');
+    const SHORT = { recording: 'Google Recording API', counter: 'Phone step counter', detector: 'Phone step detector', accel: 'Motion detector' };
+    $('#sourceLine').textContent = st.feedDown ? 'Google stopped sending steps today, counting with the phone sensor'
+      : SHORT[st.source] ? 'Counting with ' + SHORT[st.source] + (st.boost && st.source !== 'accel' ? ' and motion' : '') : '';
+    $('#walklogHint').textContent = st.walklogError ? 'Last write failed: ' + st.walklogError : 'One line per walk in Download/Stride lab, at most 256 KB';
     $('#hcRow').style.setProperty('display', st.hcSupported ? '' : 'none', 'important');
     let ok = false; try { ok = A.batteryOk(); } catch (e) { /* older bridge */ }
     $('#batteryBtn').textContent = ok ? 'On' : 'Allow';
     $('#batteryBtn').disabled = ok;
   }
+  // ---- In-app update (new versions are GitHub releases) ----
+  let upd = null;
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  function renderUpdate(u) {
+    const was = upd && upd.status;
+    upd = u;
+    const btn = $('#updBtn'), ready = u.status === 'ready';
+    $('#updLbl').textContent = ready ? `Update to ${u.latest}` : `Stride ${u.current}`;
+    $('#updHint').textContent = {
+      checking: 'Checking…', downloading: `Downloading ${u.percent}%`, installing: 'Opening the installer…',
+      permission: 'Allow "Install unknown apps" for Stride, then come back',
+      error: u.error || 'Something went wrong',
+      ready: `You have ${u.current}`,
+      none: `Up to date · checked ${ago(u.checked)}`, idle: 'Not checked yet'
+    }[u.status] || '';
+    btn.textContent = ready ? 'Install' : u.status === 'error' ? 'Retry' : 'Check';
+    btn.className = 'btn small ' + (ready ? 'primary' : 'ghost');
+    btn.disabled = ['checking', 'downloading', 'installing'].includes(u.status);
+    const notes = ready && u.notes ? u.notes.split('\n').filter(l => l.trim()).slice(0, 4).join(' · ') : '';
+    $('#updNotesRow').hidden = !notes;
+    $('#updNotes').textContent = notes;
+    // banner each time the app opens while an update waits; "Later" hides it until the next open
+    const busy = ['downloading', 'installing', 'permission'].includes(u.status);
+    if (busy) ubTapped = true;
+    const show = (ready && !ubLater) || (ubTapped && (busy || u.status === 'error'));
+    $('#updBanner').classList.toggle('show', show);
+    if (!show) return;
+    $('#ubTitle').textContent = ready ? `Stride ${u.latest} is ready` : u.status === 'error' ? 'Update failed' : $('#updHint').textContent;
+    $('#ubHint').textContent = ready ? (u.notes.split('\n').find(l => l.trim()) || `You have ${u.current}`) : u.status === 'error' ? (u.error || '') : `Stride ${u.latest}`;
+    $('#ubGo').textContent = u.status === 'error' ? 'Retry' : 'Update';
+    $('#ubGo').hidden = busy;
+    $('#ubLater').textContent = busy ? 'Hide' : 'Later';
+  }
+  let ubLater = false, ubTapped = false;
+  $('#ubLater').addEventListener('click', () => { ubLater = true; ubTapped = false; $('#updBanner').classList.remove('show'); });
+  $('#ubGo').addEventListener('click', () => {
+    ubTapped = true;
+    if (!DEVICE) return renderUpdate({ ...upd, status: 'downloading', percent: 40 });
+    if (upd.status === 'error') A.checkUpdate(); else A.installUpdate();
+  });
+  // the page stays loaded while Stride is in the background: coming back counts as opening it again
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { ubLater = false; if (upd) renderUpdate(upd); } });
+  window.onUpdate = renderUpdate;
+  $('#updBtn').addEventListener('click', () => {
+    if (!DEVICE) return renderUpdate({ ...upd, status: upd.status === 'ready' ? 'downloading' : 'ready', percent: 40 });
+    if (upd && upd.status === 'ready') A.installUpdate(); else A.checkUpdate();
+  });
+  if (DEVICE) { try { renderUpdate(JSON.parse(A.updateState())); } catch (e) { /* older bridge */ } }
+  else renderUpdate({ current: '3.15', latest: '3.16', notes: 'Day ruler slides under a fixed needle\nCompass-style tick and tock', checked: Date.now() - 600000, status: 'none', percent: 0 });
   if (DEVICE) {
     goalRange.value = S.goal; $('#goalVal').textContent = fmt(S.goal); fillRange(goalRange);
     $('#heightVal').textContent = S.height + ' cm';
     $('#strideHint').textContent = `Stride ${Math.round(S.height * 0.415)} cm`;
-    for (const k of ['amoled', 'haptics', 'boost', 'share']) $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(S[k])));
+    for (const k of ['amoled', 'haptics', 'boost', 'share', 'walklog']) $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(S[k])));
     app.classList.toggle('amoled', S.amoled); setSeg('theme', S.amoled ? 'amoled' : 'obsidian');
     setSeg('wstyle', DS.wstyle);
     $('#noticeBtn').addEventListener('click', () => A.requestPermission());
@@ -569,50 +833,79 @@
     // The app pushes a full snapshot after each sync, and step counts at most once a second.
     window.onState = st => {
       notice(st);
-      if (st.today !== isoDay(S.day)) { loadDevice(st); S.hit.clear(); render(true); if (S.view === 'history') renderHistory(true); return; }
+      if (st.today !== isoDay(S.day)) { loadDevice(st); S.hit.clear(); rSel = null; pos = 0; pos = 0; tapeKey = ''; hourCache.clear(); render(true); if (S.view === 'history') renderHistory(true); return; }
       S.hours = st.hours;
       S.history = loadHistory(st);
       for (const k of ['boost', 'share']) { S[k] = st[k]; $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(st[k]))); }
       stepTo(st.steps);
       renderHours();
     };
-    $('#learnReset').addEventListener('click', () => {
-      if (!confirm('Forget calibration and what Stride learned from your walks?')) return;
-      A.learnReset(); $('#calMsg').textContent = 'Back to the default settings.';
+    // Calibrate & record. No prompt()/confirm(): Android's WebView ignores them without extra code.
+    const mmss = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+    const showList = () => {
+      const l = JSON.parse(A.recList());
+      $('#recList').textContent = l.length ? `Saved in Download/Stride lab: ${l.length} · latest ${l[0].name} (${l[0].kb} KB)` : '';
+    };
+    let recTimer = 0;
+    const recUi = () => {
+      const st = JSON.parse(A.recStatus());
+      const counting = !$('#recCountRow').hidden;
+      $('#recBtn').textContent = st.on ? 'Stop' : 'Start';
+      $('#recBtn').hidden = counting;
+      $('#recPlace').disabled = st.on;
+      if (st.on && !counting) $('#recMsg').textContent = `Recording ${mmss(st.seconds)} · chip ${st.chip} · motion ${st.peaks}`;
+      clearTimeout(recTimer);
+      if (st.on) recTimer = setTimeout(recUi, 1000);
+    };
+    $('#recBtn').addEventListener('click', () => {
+      const st = JSON.parse(A.recStatus());
+      if (!st.on) {
+        const err = A.recStart($('#recPlace').value);
+        $('#recMsg').textContent = err || 'Recording. Walk and count your steps.';
+      } else if ($('#recPlace').value === 'car') {
+        finish(0);
+      } else {
+        $('#recCountRow').hidden = false;            // keeps recording until the count is saved
+        $('#recMsg').textContent = 'How many steps did you count?';
+        $('#recCount').focus();
+        setTimeout(() => $('#recCount').scrollIntoView({block: 'center', behavior: 'smooth'}), 350);   // after the keyboard opens
+      }
+      recUi();
     });
-        // Lab mode: hold "Accuracy check" for a second to show it
-    let labHold = 0;
-    $('#testTitle').addEventListener('pointerdown', () => { labHold = setTimeout(() => { $('#lab').hidden = false; A.vibrate(30); }, 900); });
-    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('#testTitle').addEventListener(ev, () => clearTimeout(labHold));
-    let labOn = false;
-    $('#labBtn').addEventListener('click', () => {
-      if (!labOn) {
-        labOn = true; A.labStart($('#labPlace').value); $('#labBtn').textContent = 'Stop';
-        $('#labMsg').textContent = 'Recording. Walk and count your steps, then tap Stop.';
+    const finish = t => {
+      const place = $('#recPlace').value;
+      const r = JSON.parse(A.recStop(t, true));
+      $('#recCountRow').hidden = true; $('#recCount').value = '';
+      $('#recMsg').textContent = r.error ? 'Not saved: ' + r.error
+        : `You ${t} · chip ${r.chip} · motion ${place.startsWith('hand') || place === 'typing' ? r.hand : r.peaks}`
+          + (r.calibrated ? ' · calibrated' : '') + ` · saved ${r.file}`;
+      showList(); recUi();
+    };
+    $('#recSave').addEventListener('click', () => {
+      const t = parseInt($('#recCount').value, 10);
+      if (t > 0) finish(t); else $('#recMsg').textContent = 'Type the number of steps you counted.';
+    });
+    $('#recCount').addEventListener('keydown', e => { if (e.key === 'Enter') $('#recSave').click(); });
+    $('#recCount').addEventListener('focus', () => {
+      document.body.classList.add('typing');          // the tab bar would sit on top of the card
+      setTimeout(() => $('#recCount').scrollIntoView({block: 'center'}), 350);
+    });
+    $('#recCount').addEventListener('blur', () => document.body.classList.remove('typing'));
+    $('#recCancel').addEventListener('click', () => {
+      A.recCancel(); $('#recCountRow').hidden = true; $('#recMsg').textContent = 'Discarded.'; recUi();
+    });
+    let resetArmed = 0;
+    $('#learnReset').addEventListener('click', () => {
+      if (!resetArmed) {
+        $('#learnReset').textContent = 'Tap again to reset';
+        resetArmed = setTimeout(() => { resetArmed = 0; $('#learnReset').textContent = 'Reset what Stride learned'; }, 4000);
         return;
       }
-      const car = $('#labPlace').value === 'car';
-      const t = car ? 0 : parseInt(prompt('How many steps did you count?') || '', 10);
-      if (!car && !(t > 0)) return;            // keep recording until a count is entered
-      labOn = false; $('#labBtn').textContent = 'Start';
-      const r = JSON.parse(A.labStop(t));
-      $('#labMsg').textContent = r.error ? 'Not saved: ' + r.error
-        : `You ${t} · chip ${r.chip} · peaks ${r.peaks} · model ${r.modelWalking} · saved ${r.file}`;
+      clearTimeout(resetArmed); resetArmed = 0; $('#learnReset').textContent = 'Reset what Stride learned';
+      A.learnReset(); $('#recMsg').textContent = 'Back to the default settings.';
     });
-        // Calibration walks
-    let calPlace = null;
-    for (const [id, place, label] of [['#calHand', 'hand', 'In hand'], ['#calPocket', 'pocket', 'In pocket']]) {
-      $(id).addEventListener('click', () => {
-        if (!calPlace) {
-          calPlace = place; A.calStart(); $(id).textContent = 'Done';
-          $('#calMsg').textContent = `Walk exactly 100 steps with the phone ${place === 'hand' ? 'in your hand' : 'in a pocket'}, then tap Done.`;
-        } else if (calPlace === place) {
-          const n = A.calStop(place); calPlace = null; $(id).textContent = label;
-          $('#calMsg').textContent = n >= 50 ? `Motion detector counted ${n} of 100 · saved for ${place === 'hand' ? 'hand' : 'pocket'}.`
-            : `It counted only ${n}. Try again walking at a steady pace.`;
-        }
-      });
-    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { recUi(); showList(); } });
+    recUi(); showList();
   }
 
   // Count up one step at a time instead of jumping in batches.

@@ -3,7 +3,11 @@ package com.arco.stride;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -27,10 +31,30 @@ public class MainActivity extends Activity {
     private static final int ASK_ACTIVITY = 1, ASK_HEALTH = 2;
     private WebView web;
     private FrameLayout root;
+    /** Opening: Android's splash stays up until the page has drawn the same feet in the same spot. */
+    private volatile boolean pageReady;
+    private volatile float splashY = -1;
 
-    @SuppressLint("SetJavaScriptEnabled")   // the WebView only ever loads Stride's own bundled page
+    /** Answers from Android's installer: show its "Update?" prompt, or report why it failed. */
+    private final BroadcastReceiver installStatus = new BroadcastReceiver() {
+        @SuppressWarnings("deprecation")
+        @Override public void onReceive(Context c, Intent i) {
+            int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+            if (st == PackageInstaller.STATUS_FAILURE_ABORTED) Updater.cancelled();
+            else if (st != PackageInstaller.STATUS_SUCCESS) Updater.failed(i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            pushUpdate();
+        }
+    };
+
+    @SuppressLint({"SetJavaScriptEnabled", "InlinedApi"})   // the WebView only ever loads Stride's own bundled page; RECEIVER_NOT_EXPORTED is ignored before 13
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        LabRecorder.recoverLeftover(this);          // a recording cut off by a kill: save what there is
         root = new FrameLayout(this);
         web = new WebView(this);
         WebSettings ws = web.getSettings();
@@ -41,15 +65,33 @@ public class MainActivity extends Activity {
         applyBackground();
         root.addView(web);
         setContentView(root);
+        // where Android's splash icon sits (centre of the screen), in page pixels from the top of the WebView
+        web.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            int[] at = new int[2];
+            v.getLocationOnScreen(at);
+            splashY = (v.getRootView().getHeight() / 2f - at[1]) / getResources().getDisplayMetrics().density;
+        });
+        final long shownAt = android.os.SystemClock.uptimeMillis();
+        final android.view.View content = findViewById(android.R.id.content);
+        content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (!pageReady && android.os.SystemClock.uptimeMillis() - shownAt < 1500) return false;
+                content.getViewTreeObserver().removeOnPreDrawListener(this);
+                return true;
+            }
+        });
         if (Build.VERSION.SDK_INT >= 35) {           // Android 15+ draws edge to edge: keep content off the bars
             root.setOnApplyWindowInsetsListener((v, in) -> {
-                Insets i = in.getInsets(WindowInsets.Type.systemBars());
+                // the keyboard counts too, so a focused text box is never hidden behind it
+                Insets i = Insets.max(in.getInsets(WindowInsets.Type.systemBars()), in.getInsets(WindowInsets.Type.ime()));
                 v.setPadding(i.left, i.top, i.right, i.bottom);
                 return WindowInsets.CONSUMED;
             });
         }
         StepRepository.get(this).migrateLegacy(StepStore.prefs(this));
         StepSyncJob.schedule(this);
+        // only Stride's own install session sends this (the flag is ignored before Android 13, where it isn't needed)
+        registerReceiver(installStatus, new IntentFilter(Updater.ACTION), RECEIVER_NOT_EXPORTED);
         web.loadUrl("file:///android_asset/www/index.html");
         if (!StepService.hasPermission(this)) askPermission();
     }
@@ -60,6 +102,21 @@ public class MainActivity extends Activity {
         web.resumeTimers();
         StepEngine.startLive(this, n -> web.evaluateJavascript("window.onSteps&&onSteps(" + n + ")", null));
         startCounting();
+        Updater.check(this, false, this::pushUpdate);
+        // back from "Install unknown apps" with it allowed: carry on with the update
+        if (Updater.status.equals("permission") && getPackageManager().canRequestPackageInstalls()) {
+            Updater.status = "idle";
+            Updater.install(this, this::pushUpdate);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        unregisterReceiver(installStatus);
+        super.onDestroy();
+    }
+
+    private void pushUpdate() {
+        runOnUiThread(() -> web.evaluateJavascript("window.onUpdate&&onUpdate(" + Updater.json(this) + ")", null));
     }
 
     @Override protected void onPause() {
@@ -130,6 +187,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String state() { return StepStore.stateJson(MainActivity.this); }
         @JavascriptInterface public void setGoal(int g) { edit().putInt("goal", Math.max(500, Math.min(100000, g))).apply(); changed(); }
         @JavascriptInterface public void setHeight(int h) { edit().putInt("height", Math.max(100, Math.min(250, h))).apply(); changed(); }
+        @JavascriptInterface public void setWalkLog(boolean on) { edit().putBoolean("walkLog", on).apply(); }
         @JavascriptInterface public void setHaptics(boolean on) { edit().putBoolean("haptics", on).apply(); }
         @JavascriptInterface public void setWidgetStyle(String s) { edit().putString("wstyle", s).apply(); changed(); }
 
@@ -163,36 +221,55 @@ public class MainActivity extends Activity {
             else runOnUiThread(() -> requestPermissions(new String[]{HealthShare.PERMISSION}, ASK_HEALTH));
         }
 
-        @JavascriptInterface public void calStart() { runOnUiThread(StepEngine::startCalibration); }
-
-        /** End a calibration walk of 100 steps. Returns what the motion detector counted (0 = failed). */
-        @JavascriptInterface public int calStop(String place) {
-            float[] r = StepEngine.stopCalibration();
-            int steps = Math.round(r[0]);
-            if (steps < 50) return steps;                                     // too far off to trust
-            SharedPreferences p = StepStore.prefs(MainActivity.this);
-            float gain = Math.max(0.8f, Math.min(1.25f, 100f / steps));
-            float floor = Math.max(0.08f, Math.min(0.2f, r[1] * 0.4f));       // 40% of a typical step peak
-            SharedPreferences.Editor e = p.edit().putFloat("gain_" + place, gain).putFloat("floor_" + place, floor);
-            // use the average gain and the lower floor of the walks done so far
-            float gHand = place.equals("hand") ? gain : p.getFloat("gain_hand", -1);
-            float gPocket = place.equals("pocket") ? gain : p.getFloat("gain_pocket", -1);
-            float fHand = place.equals("hand") ? floor : p.getFloat("floor_hand", 1);
-            float fPocket = place.equals("pocket") ? floor : p.getFloat("floor_pocket", 1);
-            float g = gHand > 0 && gPocket > 0 ? (gHand + gPocket) / 2 : Math.max(gHand, gPocket);
-            e.putFloat("calGain", g).putFloat("calFloor", Math.min(fHand, fPocket)).apply();
-            runOnUiThread(() -> {                                              // restart so the new values apply
-                StepService.stop(MainActivity.this);
-                StepService.start(MainActivity.this);
-            });
-            return steps;
+        /**
+         * Record a walk you count by hand (calibration and Lab recordings are the same thing).
+         * place: hand, typing, swing, pocket_front, pocket_back, bag, car. Returns "" or an error message.
+         */
+        @JavascriptInterface public String recStart(String place) {
+            String err = LabRecorder.start(MainActivity.this, place);
+            return err == null ? "" : err;
         }
 
-        /** Lab mode: record raw sensors for a hand-counted walk. place: hand, typing, pocket_front, pocket_back, bag, swing. */
-        @JavascriptInterface public void labStart(String place) { LabRecorder.start(MainActivity.this, place); }
+        @JavascriptInterface public String recStatus() { return LabRecorder.status(); }
 
-        /** Stop, save to Download/Stride lab, and return {truth, chip, detector, peaks, model, file} as JSON. */
-        @JavascriptInterface public String labStop(int truth) { return LabRecorder.stop(truth); }
+        @JavascriptInterface public void recCancel() { LabRecorder.cancel(MainActivity.this); }
+
+        @JavascriptInterface public String recList() { return LabRecorder.list(MainActivity.this); }
+
+        /**
+         * Stop and save. With calibrate=true and a steady-hand walk of 50+ steps, the motion detector's
+         * gain and smallest step are set from it (motion only counts for a steady hand; elsewhere the
+         * chip is used, so other positions just report how the chip did).
+         */
+        @JavascriptInterface public String recStop(int truth, boolean calibrate) {
+            String json = LabRecorder.stop(MainActivity.this, truth);
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(json);
+                boolean hand = "hand".equals(o.optString("place")) || "typing".equals(o.optString("place"));
+                long est = o.optLong("hand");
+                if (calibrate && hand && truth >= 50 && est > 0 && !o.has("error")) {
+                    float gain = Math.max(0.8f, Math.min(1.25f, truth / (float) est));
+                    float floor = Math.max(0.05f, Math.min(0.15f, 0.4f * (float) o.optDouble("medianPeak", 0.3)));
+                    SharedPreferences.Editor ed = edit().putFloat("calGain", gain).putFloat("calFloor", floor);
+                    long chip = o.optLong("chip");
+                    if (chip > 0) {
+                        // how many steps this phone's chip misses in a steady hand: sets how much motion may top it up
+                        float miss = Math.max(0f, Math.min(1f, truth / (float) chip - 1f));
+                        ed.putFloat("calChipMiss", miss);
+                        o.put("chipMiss", miss);
+                    }
+                    ed.apply();
+                    o.put("calibrated", true).put("gain", gain);
+                    runOnUiThread(() -> {                                      // restart so the new values apply
+                        StepService.stop(MainActivity.this);
+                        StepService.start(MainActivity.this);
+                    });
+                }
+                return o.toString();
+            } catch (org.json.JSONException e) {
+                return json;
+            }
+        }
 
         /** Forget what Stride learned from your walks (and the calibration walks). */
         @JavascriptInterface public void learnReset() {
@@ -204,14 +281,50 @@ public class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public void calReset() {
-            edit().remove("calGain").remove("calFloor").remove("gain_hand").remove("gain_pocket")
+        private void calReset() {
+            edit().remove("calGain").remove("calFloor").remove("calChipMiss").remove("gain_hand").remove("gain_pocket")
                     .remove("floor_hand").remove("floor_pocket").apply();
         }
 
         @JavascriptInterface public void vibrate(int ms) {
             Vibrator v = getSystemService(Vibrator.class);
             if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(Math.max(1, ms), VibrationEffect.DEFAULT_AMPLITUDE));
+        }
+
+        /** Steps per hour (24 values) for a day, "yyyy-MM-dd", as a JSON array: the Today screen when you drag to another day. */
+        @JavascriptInterface public String dayHours(String iso) {
+            try {
+                org.json.JSONArray a = new org.json.JSONArray();
+                for (long h : StepRepository.get(MainActivity.this).hours(java.time.LocalDate.parse(iso), java.time.ZoneId.systemDefault())) a.put(h);
+                return a.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        /** One detent of the month ruler: the system's own picker tick (follows the phone's touch-vibration setting). */
+        @JavascriptInterface public void tick() {
+            int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK;
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
+        }
+
+        /** A notch on the ruler (start of a week or month, today): firmer, like a compass passing a cardinal mark. */
+        @JavascriptInterface public void tickStrong() {
+            int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
+        }
+
+        @JavascriptInterface public float splashY() { return splashY; }
+        @JavascriptInterface public void splashReady() { pageReady = true; runOnUiThread(() -> root.invalidate()); }
+
+        @JavascriptInterface public String updateState() { return Updater.json(MainActivity.this); }
+        @JavascriptInterface public void checkUpdate() { Updater.check(MainActivity.this, true, MainActivity.this::pushUpdate); pushUpdate(); }
+
+        /** Download and install; if Android needs "Install unknown apps" for Stride first, open that page. */
+        @JavascriptInterface public void installUpdate() {
+            Updater.install(MainActivity.this, MainActivity.this::pushUpdate);
+            if (Updater.status.equals("permission"))
+                runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
         }
 
         @JavascriptInterface public void openBatteryGuide() {
