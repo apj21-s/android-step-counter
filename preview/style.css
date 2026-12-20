@@ -390,3 +390,10 @@ body.device .preview-only { display: none !important; }
 .cal-row > * { min-width: 0; max-width: 100%; }
 .hint, .t-status, .t-result { overflow-wrap: anywhere; }
 body.typing .tabbar { display: none; }
+/* Accent hex code */
+.hex-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hex-field { display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid var(--line2); font: 500 15px var(--num); color: var(--t2); }
+.hex-field:focus-within { border-color: var(--crimson); }
+.hex-field input { width: 7ch; margin-left: 4px; background: none; border: 0; outline: none; color: var(--t1); font: 600 15px var(--num); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.hex-field input.bad { color: #ff8a8a; }
+#hexHint:empty { display: none; }

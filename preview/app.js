@@ -438,11 +438,36 @@
     custom.classList.toggle('on', !preset); custom.style.setProperty('--c', hex);
     $('#accentName').textContent = preset ? preset.dataset.n : hex.toUpperCase();
     $('#customColor').value = hex;
+    if (document.activeElement !== $('#hexInput')) $('#hexInput').value = hex.slice(1).toUpperCase();
+    $('#hexInput').classList.remove('bad'); $('#hexHint').textContent = '';
     try { localStorage.setItem('stride-accent', hex); } catch (e) { /* storage blocked */ }
     if (DEVICE) A.setAccent(hex, a2, glow);
   }
   $$('.sw[data-c]').forEach(x => x.addEventListener('click', () => setAccent(x.dataset.c)));
   $('#customColor').addEventListener('input', e => setAccent(e.target.value));
+  // Hex code: 6 digits (or 3, expanded), with or without #; applied as soon as it's complete
+  const parseHex = v => {
+    v = v.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map(c => c + c).join('');
+    return /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : null;
+  };
+  const hexIn = $('#hexInput');
+  hexIn.addEventListener('input', () => {
+    hexIn.value = hexIn.value.replace(/[^0-9a-f#]/gi, '').toUpperCase();
+    const h = hexIn.value.replace(/^#/, '').length === 6 ? parseHex(hexIn.value) : null;
+    if (h) setAccent(h);
+  });
+  const commitHex = () => {
+    const h = parseHex(hexIn.value);
+    if (h) { setAccent(h); hexIn.value = h.slice(1).toUpperCase(); hexIn.blur(); }
+    else { hexIn.classList.add('bad'); $('#hexHint').textContent = 'Use 6 hex digits, like DC143C'; }
+  };
+  hexIn.addEventListener('keydown', e => { if (e.key === 'Enter') commitHex(); });
+  hexIn.addEventListener('focus', () => document.body.classList.add('typing'));
+  hexIn.addEventListener('blur', () => {
+    document.body.classList.remove('typing');
+    if (parseHex(hexIn.value)) commitHex(); else { hexIn.value = $('#customColor').value.slice(1).toUpperCase(); hexIn.classList.remove('bad'); $('#hexHint').textContent = ''; }
+  });
   let savedAccent = null;
   try { savedAccent = localStorage.getItem('stride-accent'); } catch (e) { /* storage blocked */ }
   setAccent(DS ? DS.accent : /^#[0-9a-f]{6}$/i.test(savedAccent || '') ? savedAccent : '#DC143C');
