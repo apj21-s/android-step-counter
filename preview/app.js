@@ -250,8 +250,13 @@
       const quiet = 1 / (1 + speed * 1.5);             // softer while spinning fast
       if (strong) { blip(1150, 560, 38, 0.2 * quiet + 0.05, 'triangle'); blip(2600, 1800, 8, 0.05, 'sine'); }
       else blip(2300 + Math.random() * 120, 1500, 13, 0.1 * quiet + 0.02, 'sine');
+      // battery: a running AudioContext keeps the phone's audio output awake, so let it sleep when quiet
+      clearTimeout(audioIdle);
+      audioIdle = setTimeout(() => { if (actx && actx.state === 'running') actx.suspend(); }, 1500);
     } catch (e) { /* no audio */ }
   }
+  let audioIdle = 0;
+  document.addEventListener('visibilitychange', () => { if (document.hidden && actx && actx.state === 'running') actx.suspend(); });
   function haptic(strong) {
     if (!S.haptics) return;
     try { if (DEVICE) (strong ? A.tickStrong : A.tick).call(A); else if (navigator.vibrate) navigator.vibrate(strong ? 10 : 4); } catch (e) { /* older bridge */ }
@@ -741,7 +746,8 @@
     document.documentElement.style.setProperty('--s', s.toFixed(3));
   }
   addEventListener('resize', fit);
-  fit(); clock(); setInterval(clock, 15000);
+  fit(); clock();
+  if (!DEVICE) setInterval(clock, 15000);          // the fake status bar only exists in the laptop preview
   fillRange(goalRange);
 
   // ---------- Phone: settings from storage, live updates, notices ----------
