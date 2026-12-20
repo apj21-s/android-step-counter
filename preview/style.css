@@ -397,3 +397,8 @@ body.typing .tabbar { display: none; }
 .hex-field input { width: 7ch; margin-left: 4px; background: none; border: 0; outline: none; color: var(--t1); font: 600 15px var(--num); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .hex-field input.bad { color: #ff8a8a; }
 #hexHint:empty { display: none; }
+/* Today's date in dot matrix (Nothing-style): day in the accent, date in white, one accent dot */
+.dot-date { display: flex; align-items: baseline; gap: 12px; margin-top: 8px; font: 900 28px/1 'Doto', var(--num); font-variation-settings: 'ROND' 100; letter-spacing: 0; word-spacing: -.2em; }
+.dd-day { color: var(--crimson); }
+.dd-date { color: var(--t1); }
+.dot-date::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--crimson); align-self: center; }

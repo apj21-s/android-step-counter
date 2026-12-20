@@ -150,7 +150,9 @@
     $('#goalLabel').textContent = fmt(S.goal);
     $('#pctLabel').textContent = Math.floor(pc * 100) + '%';
     $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
-    $('#dateLabel').textContent = `${DAYF[d.getDay()]} ${d.getDate()} ${MONF[d.getMonth()]}`;
+    $('#ddDay').textContent = DAY[d.getDay()].toUpperCase();
+    $('#ddDate').textContent = `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()].toUpperCase()}`;
+    $('#dateLabel').setAttribute('aria-label', `${DAYF[d.getDay()]} ${d.getDate()} ${MONF[d.getMonth()]}`);
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
       $('#calDay').textContent = d.getDate();
