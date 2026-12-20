@@ -3,7 +3,11 @@ package com.arco.stride;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -28,7 +32,23 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
 
-    @SuppressLint("SetJavaScriptEnabled")   // the WebView only ever loads Stride's own bundled page
+    /** Answers from Android's installer: show its "Update?" prompt, or report why it failed. */
+    private final BroadcastReceiver installStatus = new BroadcastReceiver() {
+        @SuppressWarnings("deprecation")
+        @Override public void onReceive(Context c, Intent i) {
+            int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class) : i.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+            if (st == PackageInstaller.STATUS_FAILURE_ABORTED) Updater.cancelled();
+            else if (st != PackageInstaller.STATUS_SUCCESS) Updater.failed(i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            pushUpdate();
+        }
+    };
+
+    @SuppressLint({"SetJavaScriptEnabled", "InlinedApi"})   // the WebView only ever loads Stride's own bundled page; RECEIVER_NOT_EXPORTED is ignored before 13
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         LabRecorder.recoverLeftover(this);          // a recording cut off by a kill: save what there is
@@ -52,6 +72,8 @@ public class MainActivity extends Activity {
         }
         StepRepository.get(this).migrateLegacy(StepStore.prefs(this));
         StepSyncJob.schedule(this);
+        // only Stride's own install session sends this (the flag is ignored before Android 13, where it isn't needed)
+        registerReceiver(installStatus, new IntentFilter(Updater.ACTION), RECEIVER_NOT_EXPORTED);
         web.loadUrl("file:///android_asset/www/index.html");
         if (!StepService.hasPermission(this)) askPermission();
     }
@@ -62,6 +84,21 @@ public class MainActivity extends Activity {
         web.resumeTimers();
         StepEngine.startLive(this, n -> web.evaluateJavascript("window.onSteps&&onSteps(" + n + ")", null));
         startCounting();
+        Updater.check(this, false, this::pushUpdate);
+        // back from "Install unknown apps" with it allowed: carry on with the update
+        if (Updater.status.equals("permission") && getPackageManager().canRequestPackageInstalls()) {
+            Updater.status = "idle";
+            Updater.install(this, this::pushUpdate);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        unregisterReceiver(installStatus);
+        super.onDestroy();
+    }
+
+    private void pushUpdate() {
+        runOnUiThread(() -> web.evaluateJavascript("window.onUpdate&&onUpdate(" + Updater.json(this) + ")", null));
     }
 
     @Override protected void onPause() {
@@ -257,6 +294,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void tickStrong() {
             int k = Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_TICK : android.view.HapticFeedbackConstants.CONTEXT_CLICK;
             runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(k));
+        }
+
+        @JavascriptInterface public String updateState() { return Updater.json(MainActivity.this); }
+        @JavascriptInterface public void checkUpdate() { Updater.check(MainActivity.this, true, MainActivity.this::pushUpdate); pushUpdate(); }
+
+        /** Download and install; if Android needs "Install unknown apps" for Stride first, open that page. */
+        @JavascriptInterface public void installUpdate() {
+            Updater.install(MainActivity.this, MainActivity.this::pushUpdate);
+            if (Updater.status.equals("permission"))
+                runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))));
         }
 
         @JavascriptInterface public void openBatteryGuide() {

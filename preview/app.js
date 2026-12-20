@@ -718,6 +718,39 @@
     $('#batteryBtn').textContent = ok ? 'On' : 'Allow';
     $('#batteryBtn').disabled = ok;
   }
+  // ---- In-app update (new versions are GitHub releases) ----
+  let upd = null;
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  function renderUpdate(u) {
+    const was = upd && upd.status;
+    upd = u;
+    const btn = $('#updBtn'), ready = u.status === 'ready';
+    $('#updLbl').textContent = ready ? `Update to ${u.latest}` : `Stride ${u.current}`;
+    $('#updHint').textContent = {
+      checking: 'Checking…', downloading: `Downloading ${u.percent}%`, installing: 'Opening the installer…',
+      permission: 'Allow "Install unknown apps" for Stride, then come back',
+      error: u.error || 'Something went wrong',
+      ready: `You have ${u.current}`,
+      none: `Up to date · checked ${ago(u.checked)}`, idle: 'Not checked yet'
+    }[u.status] || '';
+    btn.textContent = ready ? 'Install' : u.status === 'error' ? 'Retry' : 'Check';
+    btn.className = 'btn small ' + (ready ? 'primary' : 'ghost');
+    btn.disabled = ['checking', 'downloading', 'installing'].includes(u.status);
+    const notes = ready && u.notes ? u.notes.split('\n').filter(l => l.trim()).slice(0, 4).join(' · ') : '';
+    $('#updNotesRow').hidden = !notes;
+    $('#updNotes').textContent = notes;
+    if (ready && was !== 'ready' && localStorage.getItem('stride-upd-told') !== u.latest) {
+      localStorage.setItem('stride-upd-told', u.latest);
+      toast(`Stride ${u.latest} is ready · Settings`);
+    }
+  }
+  window.onUpdate = renderUpdate;
+  $('#updBtn').addEventListener('click', () => {
+    if (!DEVICE) return renderUpdate({ ...upd, status: upd.status === 'ready' ? 'downloading' : 'ready', percent: 40 });
+    if (upd && upd.status === 'ready') A.installUpdate(); else A.checkUpdate();
+  });
+  if (DEVICE) { try { renderUpdate(JSON.parse(A.updateState())); } catch (e) { /* older bridge */ } }
+  else renderUpdate({ current: '3.15', latest: '3.16', notes: 'Day ruler slides under a fixed needle\nCompass-style tick and tock', checked: Date.now() - 600000, status: 'none', percent: 0 });
   if (DEVICE) {
     goalRange.value = S.goal; $('#goalVal').textContent = fmt(S.goal); fillRange(goalRange);
     $('#heightVal').textContent = S.height + ' cm';
