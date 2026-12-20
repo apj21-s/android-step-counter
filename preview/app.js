@@ -676,9 +676,13 @@
     const sp = $('#splash'), feet = $('#spFeet'), bg = $('.sp-bg', sp), HALF = 152.9 / 2;
     sp.getAnimations({ subtree: true }).forEach(a => a.cancel());
     sp.classList.remove('hide');
-    const W = app.clientWidth, H = app.clientHeight;
-    let cy = H / 2;
-    const place = () => { feet.style.left = (W / 2 - HALF) + 'px'; feet.style.top = (cy - HALF) + 'px'; };
+    // sizes are read when used: on a cold start the page can run before the WebView has its size
+    const width = () => app.clientWidth || innerWidth || screen.width;
+    let cy = -1;
+    const place = () => {
+      if (cy < 0) cy = (app.clientHeight || innerHeight) / 2;
+      feet.style.left = (width() / 2 - HALF) + 'px'; feet.style.top = (cy - HALF) + 'px';
+    };
     place();
     const finish = () => { sp.classList.add('hide'); sp.getAnimations({ subtree: true }).forEach(a => a.cancel()); };
     if (reduce) { then(); setTimeout(finish, 150); return; }
@@ -697,11 +701,15 @@
         });
       });
       // 2. step in: the feet shrink into the middle of the ring while Today comes up underneath
-      const k = app.getBoundingClientRect().width / W, a = app.getBoundingClientRect(), r = $('.ring-wrap').getBoundingClientRect();
-      const dx = ((r.left + r.width / 2) - a.left) / k - W / 2, dy = ((r.top + r.height / 2) - a.top) / k - cy;
-      feet.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: .35 }, { opacity: 0, offset: .8 }, { transform: `translate(${dx}px, ${dy}px) scale(.22)`, opacity: 0 }],
-        { duration: 650, delay: 1050, easing: 'cubic-bezier(.5,0,.15,1)', fill: 'forwards' });
-      bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, delay: 1050, easing: 'ease-out', fill: 'forwards' });
+      // measured when the step starts, after fonts and today's numbers have settled the layout
+      setTimeout(() => {
+        const W = width(), a = app.getBoundingClientRect(), k = a.width / W, r = $('svg.ring').getBoundingClientRect();
+        place();
+        const dx = ((r.left + r.width / 2) - a.left) / k - W / 2, dy = ((r.top + r.height / 2) - a.top) / k - cy;
+        feet.animate([{ transform: 'none', opacity: 1 }, { opacity: 1, offset: .72 }, { transform: `translate(${dx}px, ${dy}px) scale(.18)`, opacity: 0 }],
+          { duration: 650, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+        bg.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' });
+      }, 1050);
       setTimeout(then, 1050);
       setTimeout(finish, 1750);
     };
@@ -710,7 +718,7 @@
     let tries = 0;
     const ready = () => {
       let y = -1; try { y = A.splashY(); } catch (e) { /* older bridge */ }
-      if (y <= 0 && tries++ < 30) { setTimeout(ready, 16); return; }
+      if ((y <= 0 || !app.clientWidth) && tries++ < 60) { setTimeout(ready, 16); return; }
       if (y > 0) { cy = y - app.getBoundingClientRect().top; place(); }
       setTimeout(() => { try { A.splashReady(); } catch (e) { /* older bridge */ } setTimeout(go, 90); }, 34);
     };
