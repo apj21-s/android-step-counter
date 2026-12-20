@@ -37,7 +37,7 @@
             <section class="view active" data-view="today">
               <header class="head">
                 <div><h1 id="dayName"></h1><div class="date" id="dateLabel"></div></div>
-                <div class="streak" id="streakChip"></div>
+                <div class="head-r"><div class="streak" id="streakChip"></div><button class="back-today" id="backToday">Back to today</button></div>
               </header>
               <svg class="month-ruler" id="monthDial" aria-hidden="true"></svg>
               <div class="ring-wrap">
@@ -144,6 +144,10 @@
                 <div class="row">
                   <div><div class="lbl">AMOLED black</div><div class="hint">Pure black, saves battery</div></div>
                   <button class="switch" role="switch" data-key="amoled" aria-checked="false" aria-label="AMOLED black"></button>
+                </div>
+                <div class="row">
+                  <div><div class="lbl">Ruler clicks</div><div class="hint">Sound when you drag through the month</div></div>
+                  <button class="switch" role="switch" data-key="rulerSound" aria-checked="true" aria-label="Ruler clicks"></button>
                 </div>
                 <div class="row">
                   <div><div class="lbl">Milestone vibrations</div><div class="hint">At 25, 50, 75 and 100%</div></div>

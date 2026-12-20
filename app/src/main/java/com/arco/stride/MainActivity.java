@@ -236,6 +236,22 @@ public class MainActivity extends Activity {
             if (v != null && v.hasVibrator()) v.vibrate(VibrationEffect.createOneShot(Math.max(1, ms), VibrationEffect.DEFAULT_AMPLITUDE));
         }
 
+        /** Steps per hour (24 values) for a day, "yyyy-MM-dd", as a JSON array: the Today screen when you drag to another day. */
+        @JavascriptInterface public String dayHours(String iso) {
+            try {
+                org.json.JSONArray a = new org.json.JSONArray();
+                for (long h : StepRepository.get(MainActivity.this).hours(java.time.LocalDate.parse(iso), java.time.ZoneId.systemDefault())) a.put(h);
+                return a.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        /** One detent of the month ruler: the system's own picker tick (follows the phone's touch-vibration setting). */
+        @JavascriptInterface public void tick() {
+            runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK));
+        }
+
         @JavascriptInterface public void openBatteryGuide() {
             String brand = Build.MANUFACTURER.toLowerCase(Locale.US).replaceAll("[^a-z]", "");
             runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://dontkillmyapp.com/" + brand))));

@@ -21,7 +21,7 @@
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const S = { goal: 8000, height: 175, steps: 0, day: today0, history: [],
-    live: true, amoled: false, haptics: true, boost: true, share: false, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
+    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
   // On the phone, real data comes from the app; in the laptop preview, fake history.
   function loadHistory(st) {
     const map = new Map(st.history), first = parseDay(st.firstDay), out = [];
@@ -142,7 +142,7 @@
 
   // ---------- Render ----------
   function render(silent = false) {
-    const s = S.steps, pc = s / S.goal, d = S.day, st = streak();
+    const v = viewed(), s = v.steps, pc = s / S.goal, d = S.day, st = streak();
     roll($('#stepCount'), fmt(s));
     roll($('#kmV'), km(s).toFixed(2));
     roll($('#kcalV'), fmt(kcal(s)));
@@ -150,10 +150,6 @@
     $('#goalLabel').textContent = fmt(S.goal);
     $('#pctLabel').textContent = Math.floor(pc * 100) + '%';
     $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
-    const len = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    $('#dayName').textContent = DAYF[d.getDay()];
-    $('#dateLabel').innerHTML = `<span class="dl-mon">${MONF[d.getMonth()]}</span><span class="dl-day">${d.getDate()}</span><span class="dl-of">/${len}</span>`;
-    $('#dateLabel').setAttribute('aria-label', `${MONF[d.getMonth()]}, day ${d.getDate()} of ${len}`);
     renderMonthDial();
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
@@ -168,38 +164,150 @@
     if (S.view === 'history') renderHistory(false);
     const sl = $('#stepSlider');
     if (sl) {
-      if (document.activeElement !== sl) { sl.value = Math.min(s, sl.max); fillRange(sl); }
-      $('#sliderVal').textContent = fmt(s);
+      if (document.activeElement !== sl) { sl.value = Math.min(S.steps, sl.max); fillRange(sl); }
+      $('#sliderVal').textContent = fmt(S.steps);
     }
   }
 
-  // ---------- Month ruler: one tick per day; goal days bright, today taller in the accent ----------
+  // ---------- Month ruler: one tick per day; drag or flick through the month ----------
+  // Goal days bright, past dim, future faint, today in the accent. Dragging moves a cursor day by day
+  // (a click and a haptic detent per day, ticks near the finger grow) and the whole Today screen
+  // shows that day. A flick coasts and slows down like a real ruler. "Back to today" glides back.
+  const ruler = $('#monthDial');
+  let rSel = null, rFinger = null, rAnim = 0;
+  const hourCache = new Map();
+  function monthLen() { return new Date(S.day.getFullYear(), S.day.getMonth() + 1, 0).getDate(); }
+  function rGap() { return ((ruler.clientWidth || 350) - 2) / (monthLen() - 1); }
+  /** What the Today screen shows: the day dragged to, or today. */
+  function viewed() {
+    if (!rSel || rSel === S.day.getDate()) return { steps: S.steps, today: true, date: S.day };
+    const dt = new Date(S.day.getFullYear(), S.day.getMonth(), rSel);
+    if (dt > S.day) return { steps: 0, future: true, date: dt };
+    const m = S.history.find(x => x.date.toDateString() === dt.toDateString());
+    return { steps: m ? m.steps : 0, date: dt };
+  }
   function renderMonthDial() {
-    const t = S.day, len = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
-    const map = new Map(days().map(x => [x.date.toDateString(), x.steps]));
-    const el = $('#monthDial'), W = el.clientWidth || 350, gap = (W - 2) / (len - 1);
+    const t = S.day, len = monthLen(), gap = rGap(), cur = rSel || t.getDate();
+    const map = new Map(S.history.map(x => [x.date.toDateString(), x.steps]));
     let h = '';
     for (let n = 1; n <= len; n++) {
-      const x = 1 + (n - 1) * gap, now = n === t.getDate();
-      const steps = map.get(new Date(t.getFullYear(), t.getMonth(), n).toDateString()) || 0;
-      const cls = now ? 'now' : n > t.getDate() ? 'future' : steps >= S.goal ? 'goal' : 'past';
-      const y1 = now ? 2 : n % 7 === 1 ? 8 : 11;
-      h += `<line class="${cls}" x1="${x}" y1="${y1}" x2="${x}" y2="22"/>`;
+      const x = 1 + (n - 1) * gap, isToday = n === t.getDate();
+      const steps = isToday ? S.steps : map.get(new Date(t.getFullYear(), t.getMonth(), n).toDateString()) || 0;
+      const cls = (isToday ? 'now' : n > t.getDate() ? 'future' : steps >= S.goal ? 'goal' : 'past') + (rSel && n === cur ? ' sel' : '');
+      const near = rFinger == null ? 0 : Math.exp(-Math.pow((x - rFinger) / (gap * 2.2), 2));
+      const tl = (isToday ? 16 : n % 7 === 1 ? 10 : 7) + near * 14 + (rSel && n === cur ? 6 : 0);
+      h += `<line class="${cls}" x1="${x}" y1="${30 - tl}" x2="${x}" y2="30"/>`;
     }
-    el.innerHTML = h;
+    ruler.innerHTML = h;
+    renderDateLine();
   }
+  function renderDateLine() {
+    const t = S.day, len = monthLen(), v = viewed(), d = v.date.getDate(), el = $('#dateLabel');
+    el.innerHTML = `<span class="dl-mon">${MONF[t.getMonth()]}</span><span class="dl-day${v.today ? '' : ' other'}">${d}</span><span class="dl-of">/${len}</span>`;
+    el.setAttribute('aria-label', `${MONF[t.getMonth()]}, day ${d} of ${len}`);
+    $('#dayName').textContent = DAYF[v.date.getDay()];
+    app.classList.toggle('scrub', !v.today);
+    app.classList.toggle('ahead', !!v.future);
+  }
+  // A ruler detent: a short filtered click made on the fly (no sound file) plus a haptic tick
+  let actx = null, clickBuf = null;
+  function click(pitch, vol = 0.22) {
+    try {
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        const n = Math.floor(actx.sampleRate * 0.018);
+        clickBuf = actx.createBuffer(1, n, actx.sampleRate);
+        const ch = clickBuf.getChannelData(0);
+        for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+      }
+      if (actx.state === 'suspended') actx.resume();
+      const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain();
+      src.buffer = clickBuf; src.playbackRate.value = pitch;
+      bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 1.4;
+      g.gain.value = vol;
+      src.connect(bp); bp.connect(g); g.connect(actx.destination); src.start();
+    } catch (e) { /* no audio */ }
+  }
+  function detent(d, vol) {
+    if (S.rulerSound) click(0.85 + 0.3 * d / monthLen(), vol);
+    if (S.haptics) try { if (DEVICE) A.tick(); else if (navigator.vibrate) navigator.vibrate(4); } catch (e) { /* older bridge */ }
+  }
+  /** Move the cursor to x (px inside the ruler); a new day re-renders the whole screen for it. */
+  function rulerAt(x, vol) {
+    const len = monthLen(), W = ruler.clientWidth || 350;
+    rFinger = clamp(x, 0, W);
+    const d = clamp(Math.round(rFinger / rGap()) + 1, 1, len);
+    if (d !== (rSel || S.day.getDate())) { detent(d, vol); rSel = d === S.day.getDate() ? null : d; render(true); }
+    else if (rSel == null && d === S.day.getDate()) rSel = null;
+    renderMonthDial();
+  }
+  const localX = e => { const r = ruler.getBoundingClientRect(); return (e.clientX - r.left) / (r.width / ruler.clientWidth); };
+  let rLastX = 0, rLastT = 0, vel = 0;
+  ruler.addEventListener('pointerdown', e => {
+    cancelAnimationFrame(rAnim); ruler.setPointerCapture(e.pointerId);
+    rLastX = localX(e); rLastT = e.timeStamp; vel = 0;
+    rulerAt(rLastX);
+  });
+  ruler.addEventListener('pointermove', e => {
+    if (!ruler.hasPointerCapture(e.pointerId)) return;
+    const x = localX(e), dt = Math.max(1, e.timeStamp - rLastT);
+    vel = 0.7 * vel + 0.3 * (x - rLastX) / dt;            // px per ms, smoothed
+    rLastX = x; rLastT = e.timeStamp;
+    rulerAt(x);
+  });
+  const settle = () => { rFinger = null; renderMonthDial(); };
+  ruler.addEventListener('pointerup', e => {
+    if (reduce || Math.abs(vel) < 0.25 || e.timeStamp - rLastT > 80) { settle(); return; }
+    // flick: coast with friction, clicks getting quieter as it slows, then rest on a day
+    let x = rLastX, v = vel, t0 = performance.now();
+    const W = ruler.clientWidth || 350;
+    const step = now => {
+      const dt = Math.min(32, now - t0); t0 = now;
+      x += v * dt; v *= Math.pow(0.994, dt);
+      if (x <= 0 || x >= W) v = 0;
+      rulerAt(x, 0.08 + Math.min(0.14, Math.abs(v) * 0.12));
+      if (Math.abs(v) > 0.03) rAnim = requestAnimationFrame(step); else settle();
+    };
+    rAnim = requestAnimationFrame(step);
+  });
+  ruler.addEventListener('pointercancel', settle);
+  // Back to today: eased glide over the days in between
+  $('#backToday').addEventListener('click', () => {
+    if (!rSel) return;
+    cancelAnimationFrame(rAnim);
+    const from = rSel, to = S.day.getDate(), t0 = performance.now(), dur = reduce ? 1 : 420;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e2 = 1 - Math.pow(1 - k, 3), d = Math.round(from + (to - from) * e2);
+      if (d !== rSel) { rSel = d === to ? null : d; if (S.rulerSound) click(0.7, 0.12); render(true); }
+      if (k < 1) rAnim = requestAnimationFrame(step); else { rSel = null; render(true); }
+    };
+    rAnim = requestAnimationFrame(step);
+  });
   addEventListener('resize', () => renderMonthDial());
 
   // ---------- Today by hour ----------
   const HOUR_SHAPE = [0, 0, 0, 0, 0, 0, 1, 4, 8, 5, 3, 3, 6, 4, 3, 3, 4, 7, 9, 6, 3, 2, 1, 0];
+  function hoursFor(date) {
+    const iso = isoDay(date);
+    if (DEVICE) {
+      if (!hourCache.has(iso)) { let a = []; try { a = JSON.parse(A.dayHours(iso)); } catch (e) { /* older bridge */ } hourCache.set(iso, a); }
+      return hourCache.get(iso);
+    }
+    // laptop preview: that day's steps over a typical day, varied by date
+    const m = S.history.find(x => x.date.toDateString() === date.toDateString()), total = m ? m.steps : 0, k = date.getDate();
+    const w = HOUR_SHAPE.map((x, i) => x * (0.5 + ((k * 7 + i * 13) % 10) / 10)), sum = w.reduce((a, b) => a + b, 0);
+    return w.map(x => Math.round(total * x / sum));
+  }
   function renderHours() {
     const el = $('#hours'); if (!el) return;
-    let hrs = S.hours;
-    const nowH = new Date().getHours();
-    if (!hrs || !DEVICE) {          // laptop preview: spread today's steps over a typical day
-      const w = HOUR_SHAPE.map((v, i) => (i <= nowH ? v : 0)), sum = w.reduce((a, b) => a + b, 0) || 1;
-      hrs = w.map(v => Math.round(S.steps * v / sum));
+    const v = viewed();
+    let hrs = v.today ? S.hours : v.future ? new Array(24).fill(0) : hoursFor(v.date);
+    const nowH = v.today ? new Date().getHours() : -1;
+    if (v.today && (!hrs || !DEVICE)) {          // laptop preview: spread today's steps over a typical day
+      const w = HOUR_SHAPE.map((x, i) => (i <= nowH ? x : 0)), sum = w.reduce((a, b) => a + b, 0) || 1;
+      hrs = w.map(x => Math.round(S.steps * x / sum));
     }
+    if (!hrs || hrs.length !== 24) hrs = new Array(24).fill(0);
     const max = Math.max(1, ...hrs);
     if (el.children.length !== hrs.length) el.innerHTML = '<i></i>'.repeat(hrs.length);
     [...el.children].forEach((b, i) => {
@@ -209,7 +317,8 @@
       b.title = `${i}:00 · ${fmt(hrs[i])} steps`;
     });
     const top = hrs.indexOf(Math.max(...hrs)), h12 = h => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`;
-    $('#hoursNote').innerHTML = hrs[top] > 0 ? `Most active ${h12(top).split(' ')[0]} to ${h12(top + 1)}, <b>${fmt(hrs[top])}</b>` : 'No steps yet today';
+    $('#hoursNote').innerHTML = hrs[top] > 0 ? `Most active ${h12(top).split(' ')[0]} to ${h12(top + 1)}, <b>${fmt(hrs[top])}</b>`
+      : v.today ? 'No steps yet today' : v.future ? 'Not here yet' : 'No steps that day';
   }
 
   // ---------- Widgets (no animation, like real widgets) ----------
@@ -394,6 +503,7 @@
     if (DEVICE && key === 'boost') A.setBoost(on);
     if (DEVICE && key === 'share') A.setShare(on);
     if (DEVICE && key === 'walklog') A.setWalkLog(on);
+    if (key === 'rulerSound') try { localStorage.setItem('stride-ruler-sound', on ? '1' : '0'); } catch (e) { /* storage blocked */ }
   }
   $$('.switch').forEach(sw => sw.addEventListener('click', () => setSwitch(sw.dataset.key, sw.getAttribute('aria-checked') !== 'true')));
 
@@ -493,6 +603,8 @@
   try { savedAccent = localStorage.getItem('stride-accent'); } catch (e) { /* storage blocked */ }
   setAccent(DS ? DS.accent : /^#[0-9a-f]{6}$/i.test(savedAccent || '') ? savedAccent : '#DC143C');
 
+  try { if (localStorage.getItem('stride-ruler-sound') === '0') setSwitch('rulerSound', false); } catch (e) { /* storage blocked */ }
+
   // ---------- Panel (laptop preview only) ----------
   if (!DEVICE) {
   let pending = 0, walkT = 0;
@@ -513,7 +625,7 @@
     S.history.push({ date: S.day, steps: S.steps });
     if (S.history.length > 60) S.history.shift();
     const d = new Date(S.day); d.setDate(d.getDate() + 1);
-    S.day = d; S.steps = 0; pending = 0; S.hit.clear();
+    S.day = d; S.steps = 0; pending = 0; S.hit.clear(); rSel = null;
     render(true);
     if (S.view === 'history') renderHistory(true);
     toast('New day, counter reset at midnight');
@@ -593,7 +705,7 @@
     // The app pushes a full snapshot after each sync, and step counts at most once a second.
     window.onState = st => {
       notice(st);
-      if (st.today !== isoDay(S.day)) { loadDevice(st); S.hit.clear(); render(true); if (S.view === 'history') renderHistory(true); return; }
+      if (st.today !== isoDay(S.day)) { loadDevice(st); S.hit.clear(); rSel = null; hourCache.clear(); render(true); if (S.view === 'history') renderHistory(true); return; }
       S.hours = st.hours;
       S.history = loadHistory(st);
       for (const k of ['boost', 'share']) { S[k] = st[k]; $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(st[k]))); }
