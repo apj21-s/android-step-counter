@@ -22,7 +22,7 @@ import java.net.URL;
 
 /**
  * Updates from inside the app. Stride isn't on the Play Store, so new versions are published as
- * GitHub releases with Stride.apk attached. While the app is open (at most every 6 hours, or when
+ * GitHub releases with Stride.apk attached. When the app is opened (at most every 15 minutes, or when
  * the user taps Check) it asks GitHub for the latest release; nothing about the user is sent.
  * Install: download to the cache, check it really is a newer Stride, then hand it to Android's
  * PackageInstaller, which shows its own "Update this app?" prompt. Android refuses the update
@@ -32,7 +32,7 @@ final class Updater {
     static final String REPO = "apj21-s/android-step-counter";
     static final String ACTION = "com.arco.stride.INSTALL_STATUS";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
-    private static final long EVERY_MS = 6 * 3600_000L;
+    private static final long EVERY_MS = 15 * 60_000L;
 
     /** idle | checking | none | ready | downloading | permission | installing | error */
     static volatile String status = "idle";
@@ -86,7 +86,7 @@ final class Updater {
         }
     }
 
-    /** Ask GitHub for the latest release, unless asked within the last 6 hours (force skips that). */
+    /** Ask GitHub for the latest release, unless asked within the last 15 minutes (force skips that). */
     static void check(Context c, boolean force, Runnable done) {
         Context app = c.getApplicationContext();
         if (!force && System.currentTimeMillis() - prefs(app).getLong("updChecked", 0) < EVERY_MS) return;

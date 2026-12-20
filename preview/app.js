@@ -739,11 +739,27 @@
     const notes = ready && u.notes ? u.notes.split('\n').filter(l => l.trim()).slice(0, 4).join(' · ') : '';
     $('#updNotesRow').hidden = !notes;
     $('#updNotes').textContent = notes;
-    if (ready && was !== 'ready' && localStorage.getItem('stride-upd-told') !== u.latest) {
-      localStorage.setItem('stride-upd-told', u.latest);
-      toast(`Stride ${u.latest} is ready · Settings`);
-    }
+    // banner each time the app opens while an update waits; "Later" hides it until the next open
+    const busy = ['downloading', 'installing', 'permission'].includes(u.status);
+    if (busy) ubTapped = true;
+    const show = (ready && !ubLater) || (ubTapped && (busy || u.status === 'error'));
+    $('#updBanner').classList.toggle('show', show);
+    if (!show) return;
+    $('#ubTitle').textContent = ready ? `Stride ${u.latest} is ready` : u.status === 'error' ? 'Update failed' : $('#updHint').textContent;
+    $('#ubHint').textContent = ready ? (u.notes.split('\n').find(l => l.trim()) || `You have ${u.current}`) : u.status === 'error' ? (u.error || '') : `Stride ${u.latest}`;
+    $('#ubGo').textContent = u.status === 'error' ? 'Retry' : 'Update';
+    $('#ubGo').hidden = busy;
+    $('#ubLater').textContent = busy ? 'Hide' : 'Later';
   }
+  let ubLater = false, ubTapped = false;
+  $('#ubLater').addEventListener('click', () => { ubLater = true; ubTapped = false; $('#updBanner').classList.remove('show'); });
+  $('#ubGo').addEventListener('click', () => {
+    ubTapped = true;
+    if (!DEVICE) return renderUpdate({ ...upd, status: 'downloading', percent: 40 });
+    if (upd.status === 'error') A.checkUpdate(); else A.installUpdate();
+  });
+  // the page stays loaded while Stride is in the background: coming back counts as opening it again
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { ubLater = false; if (upd) renderUpdate(upd); } });
   window.onUpdate = renderUpdate;
   $('#updBtn').addEventListener('click', () => {
     if (!DEVICE) return renderUpdate({ ...upd, status: upd.status === 'ready' ? 'downloading' : 'ready', percent: 40 });
