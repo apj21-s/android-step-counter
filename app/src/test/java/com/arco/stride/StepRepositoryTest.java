@@ -80,6 +80,18 @@ public class StepRepositoryTest {
         assertEquals(1030, repo.day("2026-12-20"));
     }
 
+    @Test public void topUpAddsOnTopOfTheChipInsteadOfCompetingWithIt() {
+        long b1 = at("2026-12-20T08:00", KOLKATA), b2 = b1 + StepRepository.BUCKET_MS;
+        // one walk across a bucket boundary: Google splits it 600/400, motion found 50 extra steps
+        repo.replaceRange("recording", b1, b2 + StepRepository.BUCKET_MS, new long[]{b1, b2}, new long[]{600, 400}, KOLKATA, 1);
+        repo.addSteps("topup", b1, 20, KOLKATA, 2);
+        repo.addSteps("topup", b2, 30, KOLKATA, 2);
+        assertEquals(1050, repo.day("2026-12-20"));
+        // the old rule with full motion counts (400/650) gave 600 + 650 = 1250; old rows keep that rule
+        repo.addSteps("boost", b2, 650, KOLKATA, 3);
+        assertEquals(600 + 20 + 650 + 30, repo.day("2026-12-20"));
+    }
+
     @Test public void sourceTotalSumsOneSourceInRange() {
         long from = at("2026-12-20T00:00", KOLKATA), to = at("2026-12-21T00:00", KOLKATA);
         repo.replaceRange("recording", from, to, new long[]{from, from + 900_000}, new long[]{100, 200}, KOLKATA, 1);

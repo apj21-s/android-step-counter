@@ -58,10 +58,15 @@ public final class StepStore {
             o.put("haptics", p.getBoolean("haptics", true));
             o.put("boost", boost(c));
             o.put("walklog", prefs(c).getBoolean("walkLog", false));
+            o.put("walklogError", p.getString("walkLogError", ""));
             o.put("wstyle", style(c));
             o.put("accent", p.getString("accent", "#dc143c"));
             String source = StepEngine.source(c);
             o.put("source", source);
+            // Google's feed is dead today (seen after a Play services update) while the chip counts
+            long mid = StepRepository.midnight(today, zone), now = System.currentTimeMillis();
+            o.put("feedDown", source.equals("recording") && repo.sourceTotal("recording", mid, now + 1) == 0
+                    && repo.sourceTotal("counter", mid, now + 1) > 200);
             o.put("hasSensor", !source.equals("none"));
             o.put("permission", StepService.hasPermission(c));
             o.put("playOk", StepRecordingManager.available(c));

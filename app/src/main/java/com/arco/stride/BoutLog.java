@@ -36,8 +36,12 @@ final class BoutLog {
                 if (o != null && full) o.write(HEADER.getBytes(StandardCharsets.UTF_8));
                 if (o != null) o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
             }
+            StepStore.prefs(c).edit().remove("walkLogError").apply();
         } catch (Exception e) {
             uri = null;              // file deleted by the user etc.: make a new one next time
+            // shown under the switch in Settings, so a log that stops growing says why
+            android.util.Log.w("Stride", "walk log", e);
+            StepStore.prefs(c).edit().putString("walkLogError", String.valueOf(e.getMessage())).apply();
         }
     }
 

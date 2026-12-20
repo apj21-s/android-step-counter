@@ -51,20 +51,15 @@ final class StepEngine {
     static final float HAND_PEAK_MIN = 0.15f, HAND_PEAK_MAX = 3f;
 
     /**
-     * Store a closed bout: motion steps (when motion won) go in as the "boost" source, and the chip's
-     * vehicle steps go into bucket_minus, each in the 15-minute bucket where it happened.
-     * Returns {boost steps added, vehicle steps removed}.
+     * Store a closed bout: what motion adds on top of the chip (when motion won) goes in as the
+     * "topup" source, and the chip's vehicle steps go into bucket_minus, each in the 15-minute bucket
+     * where it happened. Returns {top-up steps added, vehicle steps removed}.
      */
     static long[] applyBout(StepRepository repo, StepFusion fusion, java.util.function.LongUnaryOperator nsToWallMs, ZoneId zone, long now) {
         long added = 0, removed = 0;
-        if (fusion.usedMotion) {
-            TreeMap<Long, Long> perBucket = new TreeMap<>();
-            for (Map.Entry<Long, Long> e : fusion.motionBySecond.entrySet())
-                perBucket.merge(StepRepository.bucketStart(nsToWallMs.applyAsLong(e.getKey() * 1_000_000_000L)), e.getValue(), Long::sum);
-            for (Map.Entry<Long, Long> e : perBucket.entrySet()) {
-                repo.addSteps("boost", e.getKey(), e.getValue(), zone, now);
-                added += e.getValue();
-            }
+        for (Map.Entry<Long, Long> e : fusion.topUpPerBucket(nsToWallMs).entrySet()) {
+            repo.addSteps("topup", e.getKey(), e.getValue(), zone, now);
+            added += e.getValue();
         }
         for (Map.Entry<Long, Long> e : fusion.chipBySecond.entrySet()) {
             repo.addMinus(nsToWallMs.applyAsLong(e.getKey() * 1_000_000_000L), e.getValue(), zone, now);
@@ -99,13 +94,15 @@ final class StepEngine {
         return "none";
     }
 
-    /** The background service is needed for the phone-sensor sources, or for Max accuracy. */
+    /** The background service is needed for the phone-sensor sources, Max accuracy, or the chip backup. */
     static boolean needsService(Context c) {
         if (!StepService.hasPermission(c)) return false;
         if (LabRecorder.running()) return true;           // a recording needs the foreground service
         String s = source(c);
         if (s.equals("none")) return false;
-        return !s.equals("recording") || StepStore.boost(c);
+        // with Google counting, the service still keeps the chip backup (batched, no wake lock)
+        if (s.equals("recording")) return StepStore.boost(c) || c.getSystemService(SensorManager.class).getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null;
+        return true;
     }
 
     /** Today's steps: stored total, or the live count if the app just showed more. */

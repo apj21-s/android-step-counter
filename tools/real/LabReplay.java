@@ -134,8 +134,8 @@ public class LabReplay {
         TreeMap<Long, Long> minus = new TreeMap<>();
         for (Map.Entry<Long, Long> e : chipByNs.entrySet())
             buckets.computeIfAbsent(bucket(toWall.applyAsLong(e.getKey())), k -> new TreeMap<>()).merge("recording", e.getValue(), Long::sum);
-        if (motion) for (Map.Entry<Long, Long> e : fusion.motionBySecond.entrySet())
-            buckets.computeIfAbsent(bucket(toWall.applyAsLong(e.getKey() * 1_000_000_000L)), k -> new TreeMap<>()).merge("boost", e.getValue(), Long::sum);
+        if (motion) for (Map.Entry<Long, Long> e : fusion.topUpPerBucket(toWall).entrySet())
+            buckets.computeIfAbsent(e.getKey(), k -> new TreeMap<>()).merge("topup", e.getValue(), Long::sum);
         for (Map.Entry<Long, Long> e : fusion.chipBySecond.entrySet())
             minus.merge(bucket(toWall.applyAsLong(e.getKey() * 1_000_000_000L)), e.getValue(), Long::sum);
         long stored = 0;

@@ -171,4 +171,22 @@ public class StepFusionTest {
         assertTrue(bout(Placement.UPRIGHT, false, true, 2, 2).agreed);
         assertFalse(bout(Placement.UPRIGHT, false, true, 1, 2).agreed);
     }
+
+    @Test public void falseStartStopsTheAccelerometerEarly() {
+        StepFusion f = new StepFusion();
+        long S = 1_000_000_000L;
+        f.start(S);
+        assertEquals(StepFusion.WALKING, f.tick(8 * S));
+        assertEquals(StepFusion.STOPPED, f.tick(9 * S));         // nothing seen in 8 s: sensors off
+        f.chip(3, 12 * S);                                         // steps during the grace period: walking again
+        assertEquals(StepFusion.WALKING, f.tick(13 * S));
+    }
+
+    @Test public void realWalkIsNotCutAsAFalseStart() {
+        StepFusion f = new StepFusion();
+        long S = 1_000_000_000L;
+        f.start(S);
+        f.motion(1, 3 * S);
+        assertEquals(StepFusion.WALKING, f.tick(10 * S));
+    }
 }

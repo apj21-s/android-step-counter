@@ -525,7 +525,9 @@
       detector: 'Phone step detector', accel: 'Motion detector (this phone has no step sensor)', none: 'No step sensor found' };
     $('#sourceHint').textContent = (SRC[st.source] || st.source) + (st.boost && st.source !== 'accel' ? ' + Max accuracy' : '');
     const SHORT = { recording: 'Google Recording API', counter: 'Phone step counter', detector: 'Phone step detector', accel: 'Motion detector' };
-    $('#sourceLine').textContent = SHORT[st.source] ? 'Counting with ' + SHORT[st.source] + (st.boost && st.source !== 'accel' ? ' and motion' : '') : '';
+    $('#sourceLine').textContent = st.feedDown ? 'Google stopped sending steps today, counting with the phone sensor'
+      : SHORT[st.source] ? 'Counting with ' + SHORT[st.source] + (st.boost && st.source !== 'accel' ? ' and motion' : '') : '';
+    $('#walklogHint').textContent = st.walklogError ? 'Last write failed: ' + st.walklogError : 'One line per walk in Download/Stride lab, at most 256 KB';
     $('#hcRow').style.setProperty('display', st.hcSupported ? '' : 'none', 'important');
     let ok = false; try { ok = A.batteryOk(); } catch (e) { /* older bridge */ }
     $('#batteryBtn').textContent = ok ? 'On' : 'Allow';
