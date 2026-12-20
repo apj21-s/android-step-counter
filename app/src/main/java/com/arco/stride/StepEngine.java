@@ -158,6 +158,7 @@ final class StepEngine {
         private boolean accelOn, detectorForChip, proxOn;
         private long proxAt;
         private long lastRaw = -1, lastTickNs, lastWidget, lastAccelNs;
+        private boolean counterSeeded;
 
         Background(Context c) {
             app = c.getApplicationContext();
@@ -196,8 +197,15 @@ final class StepEngine {
             else pedo.floor = 0.12f;
         }
 
+        /**
+         * Store chip steps ourselves too. With the Recording API this is the backup: if Play services
+         * stops recording (seen after a Play services update), the day falls back to the chip instead
+         * of 0, and the count moves between syncs. Buckets keep the larger source, so no double count.
+         */
+        private boolean storesCounter() { return source.equals("counter") || (source.equals("recording") && counter != null); }
+
         void start() {
-            if (source.equals("counter")) registerCounter(false);
+            if (storesCounter()) registerCounter(false);
             if (source.equals("detector")) sm.registerListener(this, detector, SensorManager.SENSOR_DELAY_NORMAL, 30_000_000);
             if (source.equals("accel")) startAccel();
             if (boost) {
@@ -242,7 +250,7 @@ final class StepEngine {
             if (wakeDetector != null) sm.registerListener(this, wakeDetector, SensorManager.SENSOR_DELAY_NORMAL);
             else if (sigMotion != null) sm.requestTriggerSensor(this, sigMotion);
             else if (detector != null && !source.equals("detector")) sm.registerListener(this, detector, SensorManager.SENSOR_DELAY_NORMAL, 30_000_000);
-            else if (counter != null && !source.equals("counter")) registerCounter(false);
+            else if (counter != null && !storesCounter()) registerCounter(false);
         }
 
         private void disarmTrigger() {
@@ -327,10 +335,18 @@ final class StepEngine {
             if (type == Sensor.TYPE_STEP_COUNTER) {
                 long raw = (long) e.values[0];
                 long delta;
-                if (source.equals("counter")) {
+                if (storesCounter()) {
                     int boot = Settings.Global.getInt(app.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
-                    delta = repo.counterDelta(raw, boot);
-                    if (delta > 0) stored("counter", ts, delta);
+                    long d = repo.counterDelta(raw, boot);
+                    // recording backup: the saved reading may be weeks old, so the first one only sets the start
+                    if (source.equals("recording") && !counterSeeded) d = 0;
+                    counterSeeded = true;
+                    if (d > 0) stored("counter", ts, d);
+                    if (source.equals("counter")) delta = d;
+                    else {
+                        delta = lastRaw < 0 || raw < lastRaw ? 0 : raw - lastRaw;
+                        lastRaw = raw;
+                    }
                 } else {
                     delta = lastRaw < 0 || raw < lastRaw ? 0 : raw - lastRaw;
                     lastRaw = raw;
@@ -448,7 +464,7 @@ final class StepEngine {
                     .putString("dbgPlace", Placement.NAMES[fusion.place])
                     .apply();
 
-            if (source.equals("counter")) registerCounter(false);
+            if (storesCounter()) registerCounter(false);
             else if (counter != null) sm.unregisterListener(this, counter);
             if (detectorForChip && !source.equals("detector")) sm.unregisterListener(this, detector);
             detectorForChip = false;
