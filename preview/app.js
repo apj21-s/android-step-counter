@@ -150,9 +150,10 @@
     $('#goalLabel').textContent = fmt(S.goal);
     $('#pctLabel').textContent = Math.floor(pc * 100) + '%';
     $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
-    $('#ddDay').textContent = DAY[d.getDay()].toUpperCase();
-    $('#ddDate').textContent = `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()].toUpperCase()}`;
-    $('#dateLabel').setAttribute('aria-label', `${DAYF[d.getDay()]} ${d.getDate()} ${MONF[d.getMonth()]}`);
+    const len = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    $('#dayName').textContent = DAYF[d.getDay()];
+    $('#dateLabel').textContent = `${MONF[d.getMonth()]}, day ${d.getDate()} of ${len}`;
+    renderMonthDial();
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
       $('#calDay').textContent = d.getDate();
@@ -170,6 +171,25 @@
       $('#sliderVal').textContent = fmt(s);
     }
   }
+
+  // ---------- Month ruler: one tick per day; goal days bright, today taller in the accent ----------
+  function renderMonthDial() {
+    const t = S.day, len = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    const map = new Map(days().map(x => [x.date.toDateString(), x.steps]));
+    const el = $('#monthDial'), W = el.clientWidth || 350, gap = (W - 2) / (len - 1);
+    let h = '';
+    for (let n = 1; n <= len; n++) {
+      const x = 1 + (n - 1) * gap, now = n === t.getDate();
+      const steps = map.get(new Date(t.getFullYear(), t.getMonth(), n).toDateString()) || 0;
+      const cls = now ? 'now' : n > t.getDate() ? 'future' : steps >= S.goal ? 'goal' : 'past';
+      const y1 = now ? 2 : n % 7 === 1 ? 8 : 11;
+      h += `<line class="${cls}" x1="${x}" y1="${y1}" x2="${x}" y2="22"/>`;
+    }
+    const tx = 1 + (t.getDate() - 1) * gap, anchor = tx < 20 ? 'start' : tx > W - 20 ? 'end' : 'middle';
+    h += `<text x="${tx}" y="38" text-anchor="${anchor}">${t.getDate()}</text>`;
+    el.innerHTML = h;
+  }
+  addEventListener('resize', () => renderMonthDial());
 
   // ---------- Today by hour ----------
   const HOUR_SHAPE = [0, 0, 0, 0, 0, 0, 1, 4, 8, 5, 3, 3, 6, 4, 3, 3, 4, 7, 9, 6, 3, 2, 1, 0];

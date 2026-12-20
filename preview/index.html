@@ -36,9 +36,10 @@
           <div class="views">
             <section class="view active" data-view="today">
               <header class="head">
-                <div><h1>Today</h1><div class="dot-date" id="dateLabel"><span class="dd-day" id="ddDay"></span><span class="dd-date" id="ddDate"></span></div></div>
+                <div><h1 id="dayName"></h1><div class="date" id="dateLabel"></div></div>
                 <div class="streak" id="streakChip"></div>
               </header>
+              <svg class="month-ruler" id="monthDial" aria-hidden="true"></svg>
               <div class="ring-wrap">
                 <svg class="ring" viewBox="0 0 300 300" aria-hidden="true">
                   <g class="ticks" id="ticks"></g>
