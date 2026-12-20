@@ -20,9 +20,6 @@
       <rect x=".5" y=".5" width="63" height="63" rx="15.5" fill="none" stroke="rgba(255,255,255,.1)"/>
       <use href="#feet" x="12" y="12" width="40" height="40" fill="url(#icoG)"/>
     </symbol>
-    <symbol id="flame" viewBox="0 0 24 24">
-      <path d="M12 2.5c.6 3.2 4.8 5 4.8 10.1a4.8 4.8 0 0 1-9.6 0c0-2 1-3.4 2.1-4.3.1 1.6.9 2.6 1.9 3C10.9 8.6 11 5.4 12 2.5z" fill="currentColor"/>
-    </symbol>
   </defs>
 </svg>
 
@@ -35,85 +32,67 @@
         <div class="screen app" id="app">
           <div class="island"></div>
           <div class="statusbar"><span class="sb-time">9:41</span><span class="sb-icons"><i class="sig"></i><i class="bat"></i></span></div>
-          <div class="bg-glow" id="bgGlow"></div>
 
           <div class="views">
             <section class="view active" data-view="today">
               <header class="head">
-                <div><div class="eyebrow" id="dateLabel"></div><h1>Today</h1></div>
-                <div class="chip"><svg><use href="#flame"/></svg><span id="streakChip"></span></div>
+                <div><h1>Today</h1><div class="date" id="dateLabel"></div></div>
+                <div class="streak" id="streakChip"></div>
               </header>
               <div class="ring-wrap">
                 <svg class="ring" viewBox="0 0 300 300" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="rg" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0" class="ga1"/><stop offset="1" class="ga2"/>
-                    </linearGradient>
-                    <filter id="blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
-                  </defs>
                   <g class="ticks" id="ticks"></g>
-                  <circle class="track" cx="150" cy="150" r="128" fill="none" stroke-width="16"/>
-                  <circle class="arc-glow" id="arcGlow" cx="150" cy="150" r="128" fill="none" stroke="url(#rg)" stroke-width="16" stroke-linecap="round" transform="rotate(-90 150 150)"/>
-                  <circle id="arc" cx="150" cy="150" r="128" fill="none" stroke="url(#rg)" stroke-width="16" stroke-linecap="round" transform="rotate(-90 150 150)"/>
-                  <circle class="tip-pulse" id="tipPulse" cx="150" cy="22" r="7" fill="#FF6B81"/>
-                  <circle id="tip" cx="150" cy="22" r="4.5" fill="#fff"/>
+                  <circle class="track" cx="150" cy="150" r="128" fill="none" stroke-width="10"/>
+                  <circle class="arc" id="arc" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
+                  <circle class="arc lap" id="arc2" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
+                  <line class="goal-notch" x1="150" y1="14" x2="150" y2="30"/>
                 </svg>
-                <canvas class="burst" id="burst"></canvas>
                 <div class="ring-center">
-                  <div class="eyebrow">Steps</div>
                   <div class="big roll" id="stepCount"></div>
-                  <div class="sub">of <b id="goalLabel"></b> · <span id="pctLabel"></span></div>
+                  <div class="sub">of <b id="goalLabel"></b> steps<span class="pct" id="pctLabel"></span></div>
                 </div>
               </div>
+              <div class="source" id="sourceLine"></div>
               <div class="stats">
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6.5a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7H16"/></svg>
-                  <div class="v roll" id="kmV"></div><div class="u">KM</div>
-                </div>
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 4.8 5 4.8 10.1a4.8 4.8 0 0 1-9.6 0c0-2 1-3.4 2.1-4.3.1 1.6.9 2.6 1.9 3C10.9 8.6 11 5.4 12 2.5z"/></svg>
-                  <div class="v roll" id="kcalV"></div><div class="u">KCAL</div>
-                </div>
-                <div class="card stat">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg>
-                  <div class="v roll" id="minV"></div><div class="u">ACTIVE MIN</div>
-                </div>
+                <div><span class="v roll" id="kmV"></span><span class="u">km</span></div>
+                <div><span class="v roll" id="kcalV"></span><span class="u">kcal</span></div>
+                <div><span class="v roll" id="minV"></span><span class="u">active min</span></div>
               </div>
-              <div class="card hours-card">
-                <div class="eyebrow">Today by hour</div>
+              <section class="block">
+                <div class="block-head"><h2>By hour</h2><span class="note" id="hoursNote"></span></div>
                 <div class="hours" id="hours"></div>
-                <div class="hours-x"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
-              </div>
-              <div class="card empty">Take a walk — your first steps show up here.</div>
-              <div class="card notice" id="notice"><span id="noticeText"></span><button class="btn primary small" id="noticeBtn">Allow</button></div>
+                <div class="hours-x"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+              </section>
+              <div class="notice" id="notice"><span id="noticeText"></span><button class="btn primary small" id="noticeBtn">Allow</button></div>
             </section>
 
             <section class="view" data-view="history">
-              <header class="head"><div><div class="eyebrow" id="hRangeLabel"></div><h1>History</h1></div></header>
-              <div class="seg" id="rangeSeg">
-                <span class="seg-ind"></span>
-                <button class="on" data-range="7">7 days</button>
-                <button data-range="30">30 days</button>
+              <header class="head">
+                <h1>History</h1>
+                <div class="range" id="rangeSeg"><button class="on" data-range="7">7 days</button><button data-range="30">30 days</button></div>
+              </header>
+              <div class="hero">
+                <div class="hero-n" id="hAvg"></div>
+                <div class="hero-sub"><span id="hRangeLabel"></span><span class="delta" id="hDelta"></span></div>
               </div>
-              <div class="card chart-card">
-                <div class="chart" id="chart"><div class="goal-line" id="goalLine"><span>GOAL</span></div></div>
+              <div class="chart-wrap">
+                <div class="chart" id="chart"><div class="goal-line" id="goalLine"><span id="goalLineLabel"></span></div></div>
                 <div class="chart-x" id="chartX"></div>
                 <div class="bartip" id="barTip"></div>
               </div>
-              <div class="trio">
-                <div class="card"><div class="u">STREAK</div><div class="v"><span id="hStreak"></span> <small>days</small></div></div>
-                <div class="card"><div class="u">BEST DAY</div><div class="v" id="hBest"></div></div>
-                <div class="card"><div class="u">DAILY AVG</div><div class="v" id="hAvg"></div></div>
+              <div class="facts">
+                <div><span>Best day</span><span><span id="hBestDate"></span> <b id="hBest"></b></span></div>
+                <div><span>Streak at goal</span><span><b id="hStreak"></b> <span id="hStreakU">days</span></span></div>
               </div>
-              <div class="card heat-card">
-                <div class="heat-head"><span class="eyebrow" id="heatTitle"></span>
-                  <span class="legend">Less <i class="c"></i><i class="c l1"></i><i class="c l2"></i><i class="c l3"></i><i class="c l4"></i> More</span></div>
-                <div class="heat" id="heat"></div>
-              </div>
+              <section class="block">
+                <div class="block-head"><h2 id="heatTitle"></h2><span class="note" id="heatNote"></span></div>
+                <div class="month" id="heat"></div>
+              </section>
             </section>
 
             <section class="view" data-view="settings">
-              <header class="head"><div><div class="eyebrow">Make it yours</div><h1>Settings</h1></div></header>
+              <header class="head"><h1>Settings</h1></header>
+              <h2 class="sec">Goal and body</h2>
               <div class="card group">
                 <div class="row col">
                   <div class="row-top"><div class="lbl">Daily goal</div><div class="val" id="goalVal">8,000</div></div>
@@ -124,6 +103,7 @@
                   <div class="stepper"><button id="hMinus" aria-label="Shorter">−</button><span class="val" id="heightVal">175 cm</span><button id="hPlus" aria-label="Taller">+</button></div>
                 </div>
               </div>
+              <h2 class="sec">Appearance</h2>
               <div class="card group">
                 <div class="row col">
                   <div class="row-top"><div class="lbl">Accent colour</div><div class="val" id="accentName">Crimson</div></div>
@@ -131,10 +111,6 @@
                     <button class="sw" data-c="#DC143C" data-n="Crimson" style="--c:#DC143C" aria-label="Crimson"></button>
                     <button class="sw" data-c="#F05A28" data-n="Ember" style="--c:#F05A28" aria-label="Ember"></button>
                     <button class="sw" data-c="#E0A526" data-n="Gold" style="--c:#E0A526" aria-label="Gold"></button>
-                    <button class="sw" data-c="#1DB980" data-n="Emerald" style="--c:#1DB980" aria-label="Emerald"></button>
-                    <button class="sw" data-c="#2E90FA" data-n="Sky" style="--c:#2E90FA" aria-label="Sky"></button>
-                    <button class="sw" data-c="#7C5CFF" data-n="Violet" style="--c:#7C5CFF" aria-label="Violet"></button>
-                    <button class="sw" data-c="#E6488F" data-n="Rose" style="--c:#E6488F" aria-label="Rose"></button>
                     <label class="sw sw-custom" aria-label="Custom colour"><input type="color" id="customColor" value="#dc143c"></label>
                   </div>
                 </div>
@@ -150,6 +126,7 @@
                   </div>
                 </div>
               </div>
+              <h2 class="sec">Counting</h2>
               <div class="card group">
                 <div class="row device-only">
                   <div><div class="lbl">Counting with</div><div class="hint" id="sourceHint">…</div></div>
@@ -179,15 +156,15 @@
                   <button class="btn ghost small" id="guideBtn">Open</button>
                 </div>
               </div>
+              <h2 class="sec">Accuracy</h2>
               <div class="card test">
-                <div class="eyebrow">Accuracy check</div>
                 <div class="tc" id="testCount">0</div>
                 <div class="t-status" id="testStatus">Walk exactly 100 steps to see how accurate your phone is.</div>
                 <div class="t-result" id="testResult"></div>
                 <div class="hint device-only" id="testDebug"></div>
                 <button class="btn primary" id="testBtn">Start 100-step test</button>
                 <div class="cal device-only" id="rec">
-                  <div class="eyebrow">Calibrate &amp; record a walk</div>
+                  <div class="lbl">Calibrate and record a walk</div>
                   <div class="hint">Choose where the phone is, tap Start and walk while counting your steps. The screen can be off. Then tap Stop and type your count. A steady-hand walk of 50+ steps also calibrates Stride.</div>
                   <div class="cal-row">
                     <select id="recPlace" class="btn ghost small">
@@ -217,10 +194,9 @@
           </div>
 
           <nav class="tabbar">
-            <span class="tab-ind"></span>
-            <button class="tab on" data-go="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" opacity=".35"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>Today</button>
-            <button class="tab" data-go="history"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg>History</button>
-            <button class="tab" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
+            <button class="tab on" data-go="today"><span class="ti"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" opacity=".35"/><path d="M12 4a8 8 0 0 1 8 8"/></svg></span>Today</button>
+            <button class="tab" data-go="history"><span class="ti"><svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9"/></svg></span>History</button>
+            <button class="tab" data-go="settings"><span class="ti"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>Settings</button>
           </nav>
           <div class="home-ind"></div>
           <div class="toast" id="toast"></div>
@@ -345,7 +321,7 @@
           <div class="n-bar"><i id="nBar"></i></div>
         </div>
       </div>
-      <div class="notif-off">Live widget is off — widgets refresh every 15 minutes, no notification.</div>
+      <div class="notif-off">Live widget is off. Widgets refresh every 15 minutes, no notification.</div>
     </section>
     <section>
       <button class="btn ghost wide" id="replay">Replay splash screen</button>

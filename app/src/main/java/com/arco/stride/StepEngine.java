@@ -85,6 +85,9 @@ final class StepEngine {
      */
     static final boolean HAND_MOTION_NET = false;
 
+    /** Recording backup: chip batches covering more than this are dropped (Google has them), not guessed. */
+    static final long MAX_SPREAD_MS = 3 * 3600_000L;
+
     private StepEngine() {}
 
     static String source(Context c) {
@@ -158,7 +161,6 @@ final class StepEngine {
         private boolean accelOn, detectorForChip, proxOn;
         private long proxAt;
         private long lastRaw = -1, lastTickNs, lastWidget, lastAccelNs;
-        private boolean counterSeeded;
 
         Background(Context c) {
             app = c.getApplicationContext();
@@ -337,11 +339,17 @@ final class StepEngine {
                 long delta;
                 if (storesCounter()) {
                     int boot = Settings.Global.getInt(app.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
-                    long d = repo.counterDelta(raw, boot);
-                    // recording backup: the saved reading may be weeks old, so the first one only sets the start
-                    if (source.equals("recording") && !counterSeeded) d = 0;
-                    counterSeeded = true;
-                    if (d > 0) stored("counter", ts, d);
+                    long at = wallMs(ts), bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+                    long[] r = repo.counterReading(raw, boot, at, bootMs);
+                    long d = Math.max(0, r[0]);
+                    if (source.equals("counter")) {
+                        if (d > 0) stored("counter", ts, d);
+                    } else if (d > 0 && r[1] > 0 && at - r[1] <= MAX_SPREAD_MS) {
+                        // recording backup: spread a late batch over the time it covers. With no
+                        // usable start time (first run, old saved reading, long gap) only set the start.
+                        repo.addSpread("counter", r[1], at, d, ZoneId.systemDefault(), System.currentTimeMillis());
+                        refreshed();
+                    }
                     if (source.equals("counter")) delta = d;
                     else {
                         delta = lastRaw < 0 || raw < lastRaw ? 0 : raw - lastRaw;
@@ -478,6 +486,10 @@ final class StepEngine {
         /** Phone-sensor sources store their steps as they come. */
         private void stored(String src, long ts, long steps) {
             repo.addSteps(src, wallMs(ts), steps, ZoneId.systemDefault(), System.currentTimeMillis());
+            refreshed();
+        }
+
+        private void refreshed() {
             StepService.refresh(app, false);
             long now = SystemClock.elapsedRealtime();
             if (now - lastWidget > 5 * 60_000L) {        // widgets: at most every 5 minutes from the background
@@ -496,7 +508,7 @@ final class StepEngine {
         private final Handler main = new Handler(Looper.getMainLooper());
         private final Sensor counter, detector;
         private String date;
-        private long base, firstRaw = -1, counterSteps, detectorSteps, shown = -1, lastPush, lastWidget;
+        private long base, firstRaw = -1, counterSteps, detectorSteps, shown = -1, lastPush, lastWidget, lastStored, liveAt;
         private boolean pushPending;
 
         Live(Context c, Listener l) {
@@ -506,7 +518,7 @@ final class StepEngine {
             counter = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
             detector = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR);
             date = LocalDate.now().toString();
-            base = StepRepository.get(app).day(date);
+            base = lastStored = StepRepository.get(app).day(date);
             lastWidget = SystemClock.uptimeMillis();
             if (StepService.hasPermission(app)) {
                 if (counter != null) sm.registerListener(this, counter, SensorManager.SENSOR_DELAY_NORMAL, 0);
@@ -520,20 +532,29 @@ final class StepEngine {
             String d = LocalDate.now().toString();
             if (!d.equals(date)) {                       // midnight while the app is open
                 date = d;
-                base = StepRepository.get(app).day(d);
+                base = lastStored = StepRepository.get(app).day(d);
                 firstRaw = -1;
                 counterSteps = 0;
                 detectorSteps = 0;
+                liveAt = 0;
             }
             long liveSteps = Math.max(counterSteps, detectorSteps);
-            return Math.max(StepRepository.get(app).day(d), base + liveSteps);
+            long stored = StepRepository.get(app).day(d);
+            // A sync or the background service saved steps: start again from the new total, or the
+            // steps it just saved would hold the number still while live counting catches up.
+            if (stored != lastStored) {
+                lastStored = stored;
+                base = stored;
+                liveAt = liveSteps;
+            }
+            return Math.max(stored, base + liveSteps - liveAt);
         }
 
         void stop() {
             sm.unregisterListener(this);
             main.removeCallbacksAndMessages(null);
             // remember what we showed, so widgets don't drop back until the next sync catches up
-            long keep = Math.max(StepRepository.get(app).day(date), base + (counter != null ? counterSteps : detectorSteps));
+            long keep = today();
             StepStore.prefs(app).edit().putString("liveDate", date).putLong("liveSteps", keep).apply();
         }
 

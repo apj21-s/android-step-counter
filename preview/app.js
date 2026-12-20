@@ -6,6 +6,8 @@
   const fmt = n => Math.round(n).toLocaleString('en-US');
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAYF = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONF = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const app = $('#app'), home = $('#home');
   const A = window.Android, DEVICE = !!A;
@@ -82,29 +84,24 @@
     el.setAttribute('aria-label', text);
   }
 
-  // ---------- Ring (spring motion) ----------
+  // ---------- Ring (critically damped: no overshoot) ----------
   const R = 128, C = 2 * Math.PI * R;
-  const arc = $('#arc'), arcGlow = $('#arcGlow'), tip = $('#tip'), tipPulse = $('#tipPulse');
-  for (const c of [arc, arcGlow]) { c.style.strokeDasharray = C; c.style.strokeDashoffset = C; }
+  const arc = $('#arc'), arc2 = $('#arc2');
+  for (const c of [arc, arc2]) { c.style.strokeDasharray = C; c.style.strokeDashoffset = C; }
   let tk = '';
   for (let i = 0; i < 60; i++) {
-    const a = i / 60 * 2 * Math.PI - Math.PI / 2, r1 = 147, r2 = i % 5 ? 143 : 140;
+    const a = i / 60 * 2 * Math.PI - Math.PI / 2, r1 = 148, r2 = i % 5 ? 144 : 141;
     tk += `<line x1="${150 + r1 * Math.cos(a)}" y1="${150 + r1 * Math.sin(a)}" x2="${150 + r2 * Math.cos(a)}" y2="${150 + r2 * Math.sin(a)}"${i % 5 ? '' : ' class="major"'}/>`;
   }
   $('#ticks').innerHTML = tk;
   const tickEls = [...$('#ticks').children];
 
   function drawRing(p) {
-    const pc = clamp(p, 0, 1), off = C * (1 - pc);
-    arc.style.strokeDashoffset = off; arcGlow.style.strokeDashoffset = off;
-    const a = pc * 2 * Math.PI - Math.PI / 2, x = 150 + R * Math.cos(a), y = 150 + R * Math.sin(a);
-    for (const t of [tip, tipPulse]) { t.setAttribute('cx', x); t.setAttribute('cy', y); }
-    const vis = pc > 0.004;
-    tip.style.opacity = vis ? 1 : 0; tipPulse.style.display = vis ? '' : 'none';
-    arc.style.opacity = vis ? 1 : 0; arcGlow.style.visibility = vis ? 'visible' : 'hidden';
-    const lit = Math.round(pc * 60);
+    const p1 = clamp(p, 0, 1), p2 = clamp(p - 1, 0, 1);
+    arc.style.strokeDashoffset = C * (1 - p1); arc.style.opacity = p1 > 0.004 ? 1 : 0;
+    arc2.style.strokeDashoffset = C * (1 - p2); arc2.style.opacity = p2 > 0.004 ? 1 : 0;
+    const lit = Math.round(p1 * 60);
     tickEls.forEach((t, i) => t.classList.toggle('lit', i < lit));
-    $('#bgGlow').style.opacity = 0.12 + 0.55 * pc;
   }
   const ring = { p: 0, v: 0, target: 0 };
   let raf = 0, lastT = 0;
@@ -113,7 +110,7 @@
     const dt = lastT ? Math.min(0.032, (ts - lastT) / 1000) : 0.016;
     lastT = ts;
     if (reduce) { ring.p = ring.target; ring.v = 0; }
-    else { ring.v += (90 * (ring.target - ring.p) - 15 * ring.v) * dt; ring.p += ring.v * dt; }
+    else { ring.v += (90 * (ring.target - ring.p) - 19 * ring.v) * dt; ring.p += ring.v * dt; }
     if (Math.abs(ring.target - ring.p) < 0.0005 && Math.abs(ring.v) < 0.0005) {
       ring.p = ring.target; ring.v = 0; drawRing(ring.p); raf = 0; lastT = 0; return;
     }
@@ -121,49 +118,15 @@
     raf = requestAnimationFrame(tick);
   }
 
-  // ---------- Goal burst ----------
-  const cv = $('#burst'), g2 = cv.getContext('2d');
-  let bRaf = 0;
-  function burst() {
-    if (reduce) return;
-    const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-    cv.width = w * dpr; cv.height = h * dpr; g2.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cx = w / 2, cy = h / 2, r = R * (290 / 300), cs = getComputedStyle(document.documentElement), cols = ['--crimson', '--neon', '--glow'].map(v => cs.getPropertyValue(v).trim()).concat('#ffffff');
-    const parts = Array.from({ length: 96 }, (_, i) => {
-      const a = Math.random() * Math.PI * 2, sp = 50 + Math.random() * 230;
-      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        life: 0, max: 0.8 + Math.random() * 0.9, size: 1.3 + Math.random() * 2.8, c: cols[i % 4] };
-    });
-    let lt = 0;
-    cancelAnimationFrame(bRaf);
-    const step = ts => {
-      const dt = lt ? Math.min(0.033, (ts - lt) / 1000) : 0.016; lt = ts;
-      g2.clearRect(0, 0, w, h); g2.globalCompositeOperation = 'lighter';
-      let alive = 0;
-      for (const p of parts) {
-        p.life += dt; if (p.life > p.max) continue; alive++;
-        p.vx *= 0.955; p.vy = p.vy * 0.955 + 150 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-        const k = 1 - p.life / p.max;
-        g2.globalAlpha = k; g2.fillStyle = p.c;
-        g2.beginPath(); g2.arc(p.x, p.y, p.size * (0.5 + 0.5 * k), 0, Math.PI * 2); g2.fill();
-      }
-      g2.globalAlpha = 1;
-      if (alive) bRaf = requestAnimationFrame(step); else g2.clearRect(0, 0, w, h);
-    };
-    bRaf = requestAnimationFrame(step);
-  }
-
   // ---------- Feedback ----------
   let toastT = 0;
-  function toast(html) {
-    const t = $('#toast'); t.innerHTML = html; t.classList.add('show');
+  function toast(text) {
+    const t = $('#toast'); t.textContent = text; t.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400);
   }
   function buzz(ms = 14) {
     if (!S.haptics) return;
     try { if (DEVICE) A.vibrate(ms); else if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* unsupported */ }
-    if (reduce) return;
-    app.classList.remove('nudge'); void app.offsetWidth; app.classList.add('nudge');
   }
   function checkHits(silent) {
     const pc = S.steps / S.goal * 100;
@@ -172,8 +135,8 @@
       if (pc < m || S.hit.has(m)) continue;
       S.hit.add(m);
       if (silent) continue;
-      if (m === 100) { burst(); buzz(30); toast(`<svg><use href="#flame"/></svg><span>Goal reached · ${fmt(S.goal)} steps</span>`); }
-      else { buzz(); toast(`<span class="tdot"></span><span>${m}% of today's goal</span>`); }
+      if (m === 100) { buzz(30); toast(`Goal reached, ${fmt(S.goal)} steps`); }
+      else buzz();
     }
   }
 
@@ -186,14 +149,13 @@
     roll($('#minV'), fmt(mins(s)));
     $('#goalLabel').textContent = fmt(S.goal);
     $('#pctLabel').textContent = Math.floor(pc * 100) + '%';
-    $('#streakChip').textContent = st + (st === 1 ? ' day' : ' days');
-    $('#dateLabel').textContent = `${DAY[d.getDay()]} · ${d.getDate()} ${MON[d.getMonth()]}`;
+    $('#streakChip').innerHTML = st >= 2 ? `<b>${st}</b> days at goal` : '';
+    $('#dateLabel').textContent = `${DAYF[d.getDay()]} ${d.getDate()} ${MONF[d.getMonth()]}`;
     if (home) {
       $('#homeDate').textContent = `${DAY[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`;
       $('#calDay').textContent = d.getDate();
     }
     app.classList.toggle('done', s >= S.goal);
-    app.classList.toggle('empty-state', s === 0);
     setRingTarget(pc);
     checkHits(silent);
     renderHours();
@@ -225,6 +187,8 @@
       b.classList.toggle('now', i === nowH);
       b.title = `${i}:00 · ${fmt(hrs[i])} steps`;
     });
+    const top = hrs.indexOf(Math.max(...hrs)), h12 = h => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`;
+    $('#hoursNote').innerHTML = hrs[top] > 0 ? `Most active ${h12(top).split(' ')[0]} to ${h12(top + 1)}, <b>${fmt(hrs[top])}</b>` : 'No steps yet today';
   }
 
   // ---------- Widgets (no animation, like real widgets) ----------
@@ -298,33 +262,43 @@
       b._d = d;
     });
     $('#goalLine').style.bottom = (S.goal / max * 100) + '%';
-    const sum = list.reduce((a, d) => a + d.steps, 0);
+    const sum = list.reduce((a, d) => a + d.steps, 0), avg = sum / list.length;
     const best = list.reduce((a, d) => (d.steps > a.steps ? d : a), list[0]);
-    $('#hStreak').textContent = streak();
+    const st = streak();
+    $('#hStreak').textContent = st; $('#hStreakU').textContent = st === 1 ? 'day' : 'days';
     $('#hBest').textContent = fmt(best.steps);
-    $('#hAvg').textContent = fmt(sum / list.length);
-    $('#hRangeLabel').textContent = `Last ${S.range} days`;
+    $('#hBestDate').textContent = best.today ? 'Today,' : `${DAY[best.date.getDay()]} ${best.date.getDate()} ${MON[best.date.getMonth()]},`;
+    $('#hAvg').textContent = fmt(avg);
+    $('#hRangeLabel').textContent = `a day, last ${S.range} days`;
+    $('#goalLineLabel').textContent = fmt(S.goal);
+    const prev = days().slice(-2 * S.range, -S.range), dl = $('#hDelta');
+    if (prev.length === S.range) {
+      const pa = prev.reduce((a, d) => a + d.steps, 0) / prev.length, ch = pa ? Math.round((avg - pa) / pa * 100) : 0;
+      dl.textContent = pa ? `${ch >= 0 ? '+' : '−'}${Math.abs(ch)}% vs previous ${S.range}` : '';
+      dl.className = 'delta' + (ch > 0 ? ' up' : '');
+    } else dl.textContent = '';
     renderHeat();
   }
   function renderHeat() {
     const map = new Map(days().map(d => [d.date.toDateString(), d]));
-    const t = S.day, dow = (t.getDay() + 6) % 7;
-    const start = new Date(t); start.setDate(t.getDate() - dow - 28);
-    let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dow">${x}</span>`).join('');
-    for (let i = 0; i < 35; i++) {
-      const d = new Date(start); d.setDate(start.getDate() + i);
-      const rec = map.get(d.toDateString());
-      let cls = 'c';
+    const t = S.day, first = new Date(t.getFullYear(), t.getMonth(), 1), lead = (first.getDay() + 6) % 7;
+    const len = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+    let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dow">${x}</span>`).join('') + '<span></span>'.repeat(lead);
+    let hit = 0;
+    for (let n = 1; n <= len; n++) {
+      const d = new Date(t.getFullYear(), t.getMonth(), n), rec = map.get(d.toDateString());
+      let cls = 'd', k = 0;
       if (d > t) cls += ' future';
       else if (rec) {
         const r = rec.steps / S.goal;
-        cls += r >= 1 ? ' l4' : r >= 0.8 ? ' l3' : r >= 0.5 ? ' l2' : r > 0 ? ' l1' : '';
+        if (r >= 1) { cls += ' goal'; hit++; } else k = Math.round(8 + r * 40);
         if (rec.today) cls += ' today';
       }
-      h += `<span class="${cls}" title="${d.getDate()} ${MON[d.getMonth()]}${rec ? ': ' + fmt(rec.steps) + ' steps' : ''}"></span>`;
+      h += `<span class="${cls}" style="--k:${k}%" title="${n} ${MON[d.getMonth()]}${rec ? ': ' + fmt(rec.steps) + ' steps' : ''}">${n}</span>`;
     }
     $('#heat').innerHTML = h;
-    $('#heatTitle').textContent = `${start.getDate()} ${MON[start.getMonth()]} – ${t.getDate()} ${MON[t.getMonth()]}`;
+    $('#heatTitle').textContent = MONF[t.getMonth()];
+    $('#heatNote').innerHTML = `<b>${hit}</b> of ${t.getDate()} days at goal`;
   }
   $('#chart').addEventListener('click', e => {
     const b = e.target.closest('.bar'), tipEl = $('#barTip');
@@ -334,7 +308,7 @@
     const d = b._d;
     const label = d.today ? 'Today' : `${DAY[d.date.getDay()]} ${d.date.getDate()} ${MON[d.date.getMonth()]}`;
     tipEl.innerHTML = `<b>${fmt(d.steps)}</b>${label} · ${km(d.steps).toFixed(1)} km`;
-    const card = $('.chart-card'), br = b.getBoundingClientRect(), cr = card.getBoundingClientRect();
+    const card = $('.chart-wrap'), br = b.getBoundingClientRect(), cr = card.getBoundingClientRect();
     const scale = cr.width / card.offsetWidth;
     tipEl.style.left = clamp((br.left + br.width / 2 - cr.left) / scale, 70, card.offsetWidth - 70) + 'px';
     tipEl.classList.add('show');
@@ -358,7 +332,6 @@
       el.classList.toggle('left', i < to);
     });
     $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === v));
-    $('.tab-ind').style.transform = `translateX(${to * 100}%)`;
     S.view = v;
     if (v === 'history') renderHistory(true);
   }
@@ -497,7 +470,7 @@
     S.day = d; S.steps = 0; pending = 0; S.hit.clear();
     render(true);
     if (S.view === 'history') renderHistory(true);
-    toast('<span class="tdot"></span><span>New day · counter reset at midnight</span>');
+    toast('New day, counter reset at midnight');
   });
   $('#resetDay').addEventListener('click', () => { S.steps = 0; pending = 0; render(true); });
   }
@@ -551,6 +524,8 @@
     const SRC = { recording: 'Google Recording API · low power, works when Stride is closed', counter: 'Phone step counter',
       detector: 'Phone step detector', accel: 'Motion detector (this phone has no step sensor)', none: 'No step sensor found' };
     $('#sourceHint').textContent = (SRC[st.source] || st.source) + (st.boost && st.source !== 'accel' ? ' + Max accuracy' : '');
+    const SHORT = { recording: 'Google Recording API', counter: 'Phone step counter', detector: 'Phone step detector', accel: 'Motion detector' };
+    $('#sourceLine').textContent = SHORT[st.source] ? 'Counting with ' + SHORT[st.source] + (st.boost && st.source !== 'accel' ? ' and motion' : '') : '';
     $('#hcRow').style.setProperty('display', st.hcSupported ? '' : 'none', 'important');
     let ok = false; try { ok = A.batteryOk(); } catch (e) { /* older bridge */ }
     $('#batteryBtn').textContent = ok ? 'On' : 'Allow';

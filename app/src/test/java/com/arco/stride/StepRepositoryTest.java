@@ -58,6 +58,35 @@ public class StepRepositoryTest {
         assertEquals(0, repo.changedForHealth(from).stream().filter(b -> b[0] == bus).findFirst().get()[1]);
     }
 
+    @Test public void counterReadingKnowsWhenThePreviousOneWasTaken() {
+        long t0 = at("2026-12-20T08:00", KOLKATA), t1 = at("2026-12-20T09:00", KOLKATA), boot = at("2026-12-20T07:00", KOLKATA);
+        assertEquals(-1, repo.counterReading(5000, 7, t0, boot)[0]);           // no previous reading
+        long[] r = repo.counterReading(5600, 7, t1, boot);
+        assertEquals(600, r[0]);
+        assertEquals(t0, r[1]);
+        r = repo.counterReading(40, 8, t1 + 60_000, boot);                       // rebooted: steps since boot
+        assertEquals(40, r[0]);
+        assertEquals(boot, r[1]);
+    }
+
+    @Test public void lateBatchIsSpreadNotPiledIntoOneBucket() {
+        long from = at("2026-12-20T08:00", KOLKATA), to = at("2026-12-20T09:00", KOLKATA);
+        // Google has the walk spread evenly over the hour; the chip batch arrives at 09:00
+        long[] starts = {from, from + 900_000, from + 1_800_000, from + 2_700_000};
+        repo.replaceRange("recording", from, to, starts, new long[]{250, 250, 250, 250}, KOLKATA, 1);
+        repo.addSpread("counter", from, to, 1000, KOLKATA, 2);
+        assertEquals(1000, repo.day("2026-12-20"));                                // largest per bucket, not 1000 + piled 1000
+        repo.addSpread("counter", to, to + 60_000, 30, KOLKATA, 3);                // short gap: one bucket
+        assertEquals(1030, repo.day("2026-12-20"));
+    }
+
+    @Test public void sourceTotalSumsOneSourceInRange() {
+        long from = at("2026-12-20T00:00", KOLKATA), to = at("2026-12-21T00:00", KOLKATA);
+        repo.replaceRange("recording", from, to, new long[]{from, from + 900_000}, new long[]{100, 200}, KOLKATA, 1);
+        repo.addSteps("counter", from, 999, KOLKATA, 2);
+        assertEquals(300, repo.sourceTotal("recording", from, to));
+    }
+
     @Test public void counterResetAfterReboot() {
         assertEquals(0, repo.counterDelta(5000, 7));      // first reading: nothing to add yet
         assertEquals(120, repo.counterDelta(5120, 7));
