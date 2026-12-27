@@ -21,7 +21,7 @@
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const S = { goal: 8000, height: 175, steps: 0, day: today0, history: [],
-    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, nudge: false, nudgeHour: 19, notifOk: true, usual: null, look: 'ridge', clock: null, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
+    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, nudge: false, nudgeHour: 19, notifOk: true, usual: null, look: 'walkers', clock: null, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
   // On the phone, real data comes from the app; in the laptop preview, fake history.
   function loadHistory(st) {
     const map = new Map(st.history), first = parseDay(st.firstDay), out = [];
@@ -160,42 +160,128 @@
         + `<line class="gap" x1="${ex}" x2="${ex}" y1="${ey}" y2="${Y(usual)}"/><circle class="usual-dot" cx="${ex}" cy="${Y(usual)}" r="3.5"/>` : '')
       + `<path class="mine" d="${smooth(xy)}"/><circle class="mine-dot" cx="${ex}" cy="${ey}" r="5"/>`;
   }
-  /** Walkers: you and your usual self on the same road to the goal. You walk when steps come in. */
-  let phase = Math.PI / 2, walkUntil = 0, walkRaf = 0;
-  function figure(ph) {
-    const L = 11.5, hip = [0, -23], neck = [1.6, -39], p = (o, a, l) => [o[0] + l * Math.sin(a), o[1] + l * Math.cos(a)], f = q => q.map(n => n.toFixed(1)).join(' ');
-    const leg = q => { const a = 0.5 * Math.sin(q), k = p(hip, a, L), s = a - 0.12 - 0.85 * Math.max(0, Math.cos(q)), an = p(k, s, L), t = p(an, Math.PI / 2 + s * 0.6, 4); return `M${f(hip)}L${f(k)}L${f(an)}L${f(t)}`; };
-    const arm = q => { const a = -0.55 * Math.sin(q), e = p(neck, a, 8), w = p(e, a + 0.6, 7.5); return `M${f(neck)}L${f(e)}L${f(w)}`; };
-    return `<path class="back" d="${leg(ph + Math.PI)}${arm(ph + Math.PI)}"/><path class="body" d="M${f(hip)}L${f(neck)}"/><path d="${leg(ph)}${arm(ph)}"/><circle cx="3.2" cy="-46.5" r="4.6"/>`;
-  }
-  function drawWalkers(svg, v, usual) {
-    const G = 72, at = n => 14 + clamp(n / S.goal, 0, 1) * (TW - 34), me = at(v.steps);
-    svg.innerHTML = `<line class="ground" x2="${TW}" y1="${G}" y2="${G}"/><line class="road" x2="${me.toFixed(1)}" y1="${G}" y2="${G}"/>`
-      + `<path class="flag" d="M${TW - 3} ${G}V${G - 48}h-15l4 5.5l-4 5.5h15"/>`
-      + (usual != null ? `<g class="ghost" transform="translate(${at(usual).toFixed(1)} ${G - 1})">${figure(Math.PI / 2)}</g>` : '')
-      + `<g class="me" transform="translate(${me.toFixed(1)} ${G - 1})">${figure(phase)}</g>`;
-  }
-  let walkedAt = null;
-  function walkOn(steps) {                                      // legs move for a moment after each new step
-    if (walkedAt !== null && steps > walkedAt && !reduce && S.look === 'walkers') {
-      walkUntil = performance.now() + 700;
-      if (!walkRaf) { let last = performance.now(); const go = t => {
-        phase += (t - last) / 1000 * 2 * Math.PI; last = t;
-        const g = $('#usualArt .me');
-        if (t > walkUntil && Math.sin(phase) > 0.97) { phase = Math.PI / 2; walkRaf = 0; if (g) g.innerHTML = figure(phase); return; }
-        if (g) g.innerHTML = figure(phase);
-        walkRaf = requestAnimationFrame(go);
-      }; walkRaf = requestAnimationFrame(go); }
+  // Walkers: you and your usual self on the same road to the goal, always walking while Today is on
+  // screen. The view travels with you: the ground passes at exactly the speed of the planted foot, trees
+  // and hills slower. Where you stand on the road is your progress. New steps make everyone walk faster.
+  // The flag flies at the goal, and you carry it once you get there.
+  const W = { me: -24, ghost: -24, toMe: 0, toGhost: null, carry: false, night: false, ph: 0, f: 0.8, wind: 0, dist: 60, last: 0, raf: 0, fast: 0, seen: null, shown: true, el: null };
+  const GY = 98, TILE = 420, STRIDE = 9.5, STANCE = 0.6, PER_CYCLE = 2 * STRIDE / STANCE, ME = 1.3, GHOST = 1.14;
+  const pt = a => a[0].toFixed(1) + ' ' + a[1].toFixed(1);
+  /** One leg at phase p (0 = heel lands in front): the foot follows its path and the knee is solved from it. */
+  function leg(p, hip) {
+    p -= Math.floor(p);
+    let x, y, tilt;                                            // ankle, and heel lift in radians
+    if (p < STANCE) {
+      const u = p / STANCE, lift = Math.max(0, u - 0.7) / 0.3;
+      x = STRIDE * (1 - 2 * u); y = -1.8 - 3.2 * lift * lift; tilt = 0.75 * lift * lift - 0.25 * Math.max(0, 1 - u * 7);
+    } else {
+      const u = (p - STANCE) / (1 - STANCE), e = u * u * (3 - 2 * u);
+      x = STRIDE * (2 * e - 1); y = -1.8 - 3.2 * (1 - u) * (1 - u) - 4 * Math.sin(Math.PI * u); tilt = 0.75 - e;
     }
-    walkedAt = steps;
+    const L = 11.6, dx = x - hip[0], dy = y - hip[1], d = Math.min(2 * L - 0.05, Math.hypot(dx, dy)), a = Math.atan2(dy, dx) - Math.acos(d / (2 * L));
+    return `M${pt(hip)}L${pt([hip[0] + L * Math.cos(a), hip[1] + L * Math.sin(a)])}L${pt([x, y])}L${pt([x + 4.6 * Math.cos(tilt), y + 4.6 * Math.sin(tilt)])}`;
+  }
+  function arm(p, neck, fast) {
+    const a = -0.62 * Math.cos(2 * Math.PI * p), e = [neck[0] + 8 * Math.sin(a), neck[1] + 1 + 8 * Math.cos(a)], b = a + 0.45 + 0.7 * fast + 0.2 * Math.sin(a);
+    return `M${pt([neck[0], neck[1] + 1])}L${pt(e)}L${pt([e[0] + 7.4 * Math.sin(b), e[1] + 7.4 * Math.cos(b)])}`;
+  }
+  /** Cloth on a pole at (0,0), blown to the left: ripples run outward and grow toward the free end. */
+  function cloth(w, h, t) {
+    const n = 9, off = u => u * (2.6 * Math.sin(t - u * 5.2) + 0.9 * Math.sin(1.7 * t - u * 9)) + u * u * 2, len = 1 - 0.05 * (1 + Math.sin(t * 0.8)), top = [], bot = [];
+    for (let i = 0; i <= n; i++) { const u = i / n, x = -w * u * len; top.push(pt([x, off(u)])); bot.unshift(pt([x, h * (1 - 0.12 * u) + off(u) * 1.1])); }
+    return `M${top.join('L')}L${bot.join('L')}Z`;
+  }
+  function buildWalkers(svg) {
+    const fig = c => `<g class="${c}"><path class="back"/><path class="body"/><path class="front"/><circle r="4.7"/></g>`;
+    const tree = (x, h) => `<path d="M${x} ${GY}V${GY - h * 0.55}"/><ellipse cx="${x}" cy="${GY - h * 0.72}" rx="${(h * 0.25).toFixed(1)}" ry="${(h * 0.34).toFixed(1)}"/>`;
+    const lamp = x => `<path d="M${x} ${GY}V${GY - 50}q0 -5 5 -5h5"/><circle class="bulb" cx="${x + 11}" cy="${GY - 53}" r="2.4"/>`;
+    const mid = tree(34, 40) + tree(58, 30) + lamp(128) + tree(206, 46) + lamp(290) + tree(338, 33) + tree(364, 44);
+    const hills = `M0 ${GY}V76C40 58 70 56 105 72S165 88 205 66S285 50 325 70S390 88 ${TILE} 76V${GY}Z`;
+    const twice = q => `<g>${q}</g><g transform="translate(${TILE} 0)">${q}</g>`;
+    let marks = ''; for (let x = 0; x < TILE; x += 30) marks += `M${x} ${GY + 6}h${x % 60 ? 6 : 12}`;
+    svg.innerHTML = '<defs><linearGradient id="edgeL"><stop offset="0" class="e1"/><stop offset="1" class="e0"/></linearGradient><linearGradient id="edgeR"><stop offset="0" class="e0"/><stop offset="1" class="e1"/></linearGradient>'
+      + `<clipPath id="wClip"><rect width="${TW}" height="112"/></clipPath></defs><g clip-path="url(#wClip)">`
+      + '<g class="stars">' + [[40, 16], [96, 30], [150, 11], [214, 26], [262, 13], [312, 36]].map(([x, y], n) => `<circle cx="${x}" cy="${y}" r="${n % 2 ? 0.9 : 1.2}"/>`).join('') + '</g>'
+      + `<circle class="sun" r="7"/><path class="moon" d="M3.5 -6.5A7 7 0 1 0 6.5 4A5.8 5.8 0 0 1 3.5 -6.5Z"/>`
+      + `<g class="hills">${twice(`<path d="${hills}"/>`)}</g><g class="mid">${twice(mid)}</g><g class="marks">${twice(`<path d="${marks}"/>`)}</g>`
+      + `<rect width="34" height="112" fill="url(#edgeL)"/><rect x="${TW - 34}" width="34" height="112" fill="url(#edgeR)"/></g>`
+      + `<line class="ground" x2="${TW}" y1="${GY}" y2="${GY}"/><line class="road" y1="${GY}" y2="${GY}"/>`
+      + `<g class="goal-flag"><path class="pole" d="M0 0V-64"/><path class="cloth" transform="translate(0 -63)"/></g>`
+      + fig('ghost') + '<g class="carried"><path class="pole" d="M0 0V-44"/><path class="cloth" transform="translate(0 -43)"/></g>' + fig('me');
+    const q = c => $(c, svg), parts = c => ({ g: q(c), back: q(c + ' .back'), body: q(c + ' .body'), front: q(c + ' .front'), head: q(c + ' circle') });
+    W.el = { svg, me: parts('.me'), ghost: parts('.ghost'), hills: q('.hills'), mid: q('.mid'), marks: q('.marks'), road: q('.road'), sun: q('.sun'), moon: q('.moon'), stars: [...q('.stars').children],
+      flag: q('.goal-flag'), flagCloth: q('.goal-flag .cloth'), carried: q('.carried'), carriedCloth: q('.carried .cloth') };
+    svg.dataset.art = 'walkers';
+  }
+  function pose(e, x, y, k, p, fast, holds) {
+    const bob = -23.4 + 0.65 * Math.cos(4 * Math.PI * p), hip = [0, bob], neck = [1.8 + 1.6 * fast, bob - 15.6];
+    e.g.setAttribute('transform', `translate(${x.toFixed(2)} ${y}) scale(${k})`);
+    e.back.setAttribute('d', leg(p + 0.5, hip) + arm(p + 0.5, neck, fast));
+    e.body.setAttribute('d', `M${pt(hip)}L${pt(neck)}`);
+    e.front.setAttribute('d', leg(p, hip) + (holds ? `M${pt([neck[0], neck[1] + 1])}L${pt([neck[0] + 5, neck[1] + 6.5])}L${pt([neck[0] + 9.5, neck[1] + 2])}` : arm(p, neck, fast)));
+    e.head.setAttribute('cx', (neck[0] + 1.8).toFixed(1)); e.head.setAttribute('cy', (neck[1] - 7.4).toFixed(1));
+    return neck;
+  }
+  function paintWalkers() {
+    const e = W.el, fast = clamp((W.f - 0.8) / 0.6, 0, 1), slide = (g, r) => g.setAttribute('transform', `translate(${(-(W.dist * r) % TILE).toFixed(2)} 0)`);
+    slide(e.hills, 0.1); slide(e.mid, 0.45); slide(e.marks, 1);
+    const neck = pose(e.me, W.me, GY - 1, ME, W.ph, fast, W.carry);
+    e.ghost.g.style.display = W.toGhost == null ? 'none' : '';
+    if (W.toGhost != null) pose(e.ghost, W.ghost, GY - 3, GHOST, W.ph + 0.31, fast * 0.6, false);
+    e.road.setAttribute('x2', Math.max(0, W.me).toFixed(1));
+    e.flag.style.display = W.carry ? 'none' : ''; e.carried.style.display = W.carry ? '' : 'none';
+    if (W.carry) {
+      e.carried.setAttribute('transform', `translate(${(W.me + (neck[0] + 9.5) * ME).toFixed(2)} ${(GY - 1 + (neck[1] + 9) * ME).toFixed(2)}) rotate(${(4 + 2.5 * Math.sin(4 * Math.PI * W.ph)).toFixed(1)})`);
+      e.carriedCloth.setAttribute('d', cloth(25, 15, W.wind));
+    } else { e.flag.setAttribute('transform', `translate(${TW - 5} ${GY})`); e.flagCloth.setAttribute('d', cloth(27, 16, W.wind)); }
+    const h = nowMin() / 60, day = h >= 6 && h < 18.5, u = day ? (h - 6) / 12.5 : ((h + 24 - 18.5) % 24) / 11.5;
+    const sky = `translate(${(24 + u * (TW - 90)).toFixed(1)} ${(46 - 32 * Math.sin(Math.PI * u)).toFixed(1)})`;
+    e.sun.style.display = day ? '' : 'none'; e.moon.style.display = day ? 'none' : '';
+    (day ? e.sun : e.moon).setAttribute('transform', sky);
+    e.svg.classList.toggle('night', !day);
+    if (!day) e.stars.forEach((q, n) => { q.style.opacity = (0.45 + 0.4 * Math.sin(W.wind * 0.35 + n * 2.1)).toFixed(2); });
+  }
+  const walking = () => S.look === 'walkers' && S.view === 'today' && !document.hidden && W.shown && !reduce;
+  function walkFrame(t) {
+    W.raf = 0;
+    if (!walking()) { W.last = 0; return; }                    // costs nothing while Today isn't visible
+    W.raf = requestAnimationFrame(walkFrame);
+    if (W.last && t - W.last < 15) return;                      // 60 pictures a second is plenty, also on 120 Hz screens
+    const dt = W.last ? Math.min(0.05, (t - W.last) / 1000) : 0.016;
+    W.last = t;
+    W.f += ((t < W.fast ? 1.4 : 0.8) - W.f) * (1 - Math.exp(-dt * 3));
+    W.ph = (W.ph + W.f * dt) % 1000; W.dist += W.f * dt * PER_CYCLE * ME; W.wind += dt * (5 + 2.5 * (W.f - 0.8));
+    const near = 1 - Math.exp(-dt * 2.4);
+    W.me += (W.toMe - W.me) * near;
+    if (W.toGhost != null) W.ghost += (W.toGhost - W.ghost) * near;
+    paintWalkers();
+  }
+  function startWalk() { if (!W.raf && W.el && walking()) W.raf = requestAnimationFrame(walkFrame); }
+  document.addEventListener('visibilitychange', startWalk);
+  new IntersectionObserver(q => { W.shown = q[q.length - 1].isIntersecting; startWalk(); }).observe($('#usualArt'));
+  $('#usualArt').addEventListener('click', () => { W.fast = performance.now() + 1500; startWalk(); });   // tap: a short sprint
+  function drawWalkers(svg, v, usual) {
+    if (svg.dataset.art !== 'walkers') buildWalkers(svg);
+    const at = n => 18 + clamp(n / S.goal, 0, 1) * (TW - 62);
+    if (W.seen !== null && v.today && v.steps > W.seen) W.fast = performance.now() + 1400;
+    W.seen = v.today ? v.steps : null;
+    W.carry = v.steps >= S.goal; W.toMe = at(v.steps);
+    const had = W.toGhost != null;
+    W.toGhost = usual == null ? null : at(usual);
+    if (W.toGhost != null) {                                   // side by side still shows two people
+      const d = W.toGhost - W.toMe; if (Math.abs(d) < 19) W.toGhost = W.toMe + (d > 0 ? 19 : W.toMe > 36 ? -19 : 19);
+      if (!had) W.ghost = W.me;
+    }
+    if (reduce) { W.me = W.toMe; W.ghost = W.toGhost; W.ph = 0.05; paintWalkers(); } else { if (!W.raf) paintWalkers(); startWalk(); }
   }
   function drawArt(v, usual) {
     const svg = $('#usualArt'), look = S.look;
     app.dataset.look = look;
-    svg.setAttribute('viewBox', `0 0 ${TW} ${look === 'walkers' ? 78 : 96}`);
+    svg.setAttribute('viewBox', `0 0 ${TW} ${look === 'walkers' ? 110 : 96}`);
+    if (look !== 'walkers') delete svg.dataset.art;
     if (look === 'ridge') drawRidge(svg, v);
     else if (look === 'climb') drawClimb(svg, v, usual);
-    else if (look === 'walkers') { drawWalkers(svg, v, usual); walkOn(v.steps); }
+    else if (look === 'walkers') drawWalkers(svg, v, usual);
     else svg.innerHTML = '';
   }
   function usualText(steps, usual) {
@@ -633,6 +719,7 @@
     $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === v));
     S.view = v;
     if (v === 'history') renderHistory(true);
+    if (v === 'today') startWalk();
   }
   $$('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.go)));
   if (home) $$('.w', home).forEach(w => w.addEventListener('click', () => {
@@ -774,7 +861,7 @@
   try { savedAccent = localStorage.getItem('stride-accent'); } catch (e) { /* storage blocked */ }
   setAccent(DS ? DS.accent : /^#[0-9a-f]{6}$/i.test(savedAccent || '') ? savedAccent : '#DC143C');
 
-  const LOOKS = { ridge: 'Today by hour in front of your usual day', walkers: 'You and your usual self on the way to your goal',
+  const LOOKS = { walkers: 'You and your usual self on the way to your goal', ridge: 'Today by hour in front of your usual day',
     climb: 'Steps adding up against your usual day', none: 'Only the line of text' };
   function setLook(v, save = true) {
     S.look = v; setSeg('look', v);
@@ -783,7 +870,7 @@
   }
   let savedLook = null;
   try { savedLook = localStorage.getItem('stride-look'); } catch (e) { /* storage blocked */ }
-  setLook(LOOKS[savedLook] ? savedLook : 'ridge', false);
+  setLook(LOOKS[savedLook] ? savedLook : 'walkers', false);
   try { if (localStorage.getItem('stride-ruler-sound') === '0') setSwitch('rulerSound', false); } catch (e) { /* storage blocked */ }
 
   // ---------- Panel (laptop preview only) ----------
@@ -1093,5 +1180,5 @@
   // ---------- Boot ----------
   nudgeUi();
   render(true);
-  splash(() => { S.steps = START_STEPS; checkHits(true); render(true); });
+  splash(() => { W.me = W.ghost = -24; W.fast = performance.now() + 1200; S.steps = START_STEPS; checkHits(true); render(true); });
 })();
