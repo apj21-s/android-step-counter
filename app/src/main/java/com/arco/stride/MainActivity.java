@@ -28,7 +28,7 @@ import java.util.Locale;
 
 /** Shows the app screens (the approved web design) and connects them to the step data. */
 public class MainActivity extends Activity {
-    private static final int ASK_ACTIVITY = 1, ASK_HEALTH = 2;
+    private static final int ASK_ACTIVITY = 1, ASK_HEALTH = 2, ASK_NOTIFY = 3;
     private WebView web;
     private FrameLayout root;
     /** Opening: Android's splash stays up until the page has drawn the same feet in the same spot. */
@@ -160,6 +160,7 @@ public class MainActivity extends Activity {
             StepEngine.startLive(this, n -> web.evaluateJavascript("window.onSteps&&onSteps(" + n + ")", null));
             startCounting();
         }
+        if (code == ASK_NOTIFY) Nudge.reschedule(this);
         if (code == ASK_HEALTH) {
             StepStore.prefs(this).edit().putBoolean("share", HealthShare.granted(this)).apply();
             HealthShare.write(this);
@@ -189,6 +190,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setHeight(int h) { edit().putInt("height", Math.max(100, Math.min(250, h))).apply(); changed(); }
         @JavascriptInterface public void setWalkLog(boolean on) { edit().putBoolean("walkLog", on).apply(); }
         @JavascriptInterface public void setHaptics(boolean on) { edit().putBoolean("haptics", on).apply(); }
+        @JavascriptInterface public void setNudge(boolean on) {
+            edit().putBoolean("nudge", on).apply();
+            Nudge.reschedule(MainActivity.this);
+            if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY));
+        }
+        @JavascriptInterface public void setNudgeHour(int h) { edit().putInt("nudgeHour", Nudge.clampHour(h)).apply(); Nudge.reschedule(MainActivity.this); }
         @JavascriptInterface public void setWidgetStyle(String s) { edit().putString("wstyle", s).apply(); changed(); }
 
         @JavascriptInterface public void setAccent(String hex, String a2, String glow) {

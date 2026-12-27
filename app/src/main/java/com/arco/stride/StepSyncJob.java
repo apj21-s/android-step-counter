@@ -28,6 +28,7 @@ public class StepSyncJob extends JobService {
                     .build());
         }
         scheduleMidnight(c);
+        Nudge.schedule(c);
     }
 
     static void scheduleMidnight(Context c) {
@@ -47,6 +48,7 @@ public class StepSyncJob extends JobService {
         StepService.start(this);
         StepRecordingManager.sync(this, () -> {
             Widgets.updateAll(this);
+            Nudge.schedule(this);             // in case the alarm was lost
             StepService.refresh(this, true);
             jobFinished(params, false);
         });

@@ -21,7 +21,7 @@
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   const S = { goal: 8000, height: 175, steps: 0, day: today0, history: [],
-    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
+    live: true, amoled: false, haptics: true, rulerSound: true, boost: true, share: false, nudge: false, nudgeHour: 19, notifOk: true, usual: null, look: 'ridge', clock: null, hours: null, auto: false, hit: new Set(), range: 7, view: 'today' };
   // On the phone, real data comes from the app; in the laptop preview, fake history.
   function loadHistory(st) {
     const map = new Map(st.history), first = parseDay(st.firstDay), out = [];
@@ -32,7 +32,8 @@
     return out;
   }
   function loadDevice(st) {
-    Object.assign(S, { goal: st.goal, height: st.height, amoled: st.amoled, haptics: st.haptics, boost: st.boost, share: st.share, walklog: st.walklog, hours: st.hours, steps: st.steps });
+    Object.assign(S, { goal: st.goal, height: st.height, amoled: st.amoled, haptics: st.haptics, boost: st.boost, share: st.share, walklog: st.walklog, hours: st.hours, steps: st.steps,
+      usual: st.usual || null, nudge: !!st.nudge, nudgeHour: st.nudgeHour || 19, notifOk: st.notifOk !== false });
     S.day = parseDay(st.today);
     S.history = loadHistory(st);
   }
@@ -118,6 +119,138 @@
     raf = requestAnimationFrame(tick);
   }
 
+  // ---------- Usual by now: a mark on the ring, a line of text and a picture (S.look) ----------
+  const TW = 346;
+  const nowMin = () => { if (S.clock != null) return S.clock; const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  function usualAt(min) {
+    const u = S.usual; if (!u) return null;
+    const x = clamp(min / 15, 0, 96), i = Math.min(95, Math.floor(x));
+    return u.curve[i] + (u.curve[i + 1] - u.curve[i]) * (x - i);
+  }
+  /** Smooth line through points, never dipping past its neighbours. */
+  function smooth(pts) {
+    let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], m = (x0 + x1) / 2;
+      d += `C${m.toFixed(1)} ${y0.toFixed(1)} ${m.toFixed(1)} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    }
+    return d;
+  }
+  /** Ridge: your usual day as a far mountain range, today as the near one, growing until now. */
+  function drawRidge(svg, v) {
+    const H = 92, u = S.usual, today = hoursOf(v), now = v.today ? nowMin() / 1440 * TW : TW;
+    const us = u && v.today ? Array.from({ length: 24 }, (_, h) => u.curve[h * 4 + 4] - u.curve[h * 4]) : null;
+    const top = Math.max(200, ...today, ...(us || [])), y = n => H - n / top * (H - 14);
+    const line = a => smooth([[0, H], ...a.slice(0, 24).map((n, h) => [(h + 0.5) / 24 * TW, y(n)]), [TW, H]]);
+    svg.innerHTML = `<clipPath id="ridgeNow"><rect width="${now.toFixed(1)}" height="${H + 2}"/></clipPath>`
+      + (us ? `<path class="far" d="${line(us)}Z"/><path class="far-edge" d="${line(us)}"/>` : '')
+      + `<path class="near" clip-path="url(#ridgeNow)" d="${line(today)}Z"/><line class="ground" x2="${TW}" y1="${H}" y2="${H}"/>`
+      + (v.today ? `<line class="now" x1="${now.toFixed(1)}" x2="${now.toFixed(1)}" y1="6" y2="${H}"/>` : '');
+  }
+  /** Climb: steps adding up through the day against your usual line, with the gap marked. */
+  function drawClimb(svg, v, usual) {
+    const H = 92, u = S.usual, hrs = hoursOf(v), end = v.today ? nowMin() / 60 : 24, pts = [[0, 0]];
+    let sum = 0;
+    for (let h = 0; h < Math.min(24, Math.ceil(end)); h++) { sum += hrs[h]; pts.push([Math.min(h + 1, end), sum]); }
+    pts[pts.length - 1][1] = v.steps;                           // always ends on the big number
+    const top = Math.max(S.goal, v.steps, u && v.today ? u.curve[96] : 0) * 1.04, X = h => h / 24 * (TW - 6) + 1, Y = n => H - n / top * (H - 6);
+    const xy = pts.map(([h, n]) => [X(h), Y(n)]), [ex, ey] = xy[xy.length - 1];
+    svg.innerHTML = `<line class="goal" x2="${TW}" y1="${Y(S.goal)}" y2="${Y(S.goal)}"/><line class="ground" x2="${TW}" y1="${H}" y2="${H}"/>`
+      + (usual != null ? `<path class="usual-line" d="${smooth(Array.from({ length: 25 }, (_, h) => [X(h), Y(u.curve[h * 4])]))}"/>`
+        + `<line class="gap" x1="${ex}" x2="${ex}" y1="${ey}" y2="${Y(usual)}"/><circle class="usual-dot" cx="${ex}" cy="${Y(usual)}" r="3.5"/>` : '')
+      + `<path class="mine" d="${smooth(xy)}"/><circle class="mine-dot" cx="${ex}" cy="${ey}" r="5"/>`;
+  }
+  /** Walkers: you and your usual self on the same road to the goal. You walk when steps come in. */
+  let phase = Math.PI / 2, walkUntil = 0, walkRaf = 0;
+  function figure(ph) {
+    const L = 11.5, hip = [0, -23], neck = [1.6, -39], p = (o, a, l) => [o[0] + l * Math.sin(a), o[1] + l * Math.cos(a)], f = q => q.map(n => n.toFixed(1)).join(' ');
+    const leg = q => { const a = 0.5 * Math.sin(q), k = p(hip, a, L), s = a - 0.12 - 0.85 * Math.max(0, Math.cos(q)), an = p(k, s, L), t = p(an, Math.PI / 2 + s * 0.6, 4); return `M${f(hip)}L${f(k)}L${f(an)}L${f(t)}`; };
+    const arm = q => { const a = -0.55 * Math.sin(q), e = p(neck, a, 8), w = p(e, a + 0.6, 7.5); return `M${f(neck)}L${f(e)}L${f(w)}`; };
+    return `<path class="back" d="${leg(ph + Math.PI)}${arm(ph + Math.PI)}"/><path class="body" d="M${f(hip)}L${f(neck)}"/><path d="${leg(ph)}${arm(ph)}"/><circle cx="3.2" cy="-46.5" r="4.6"/>`;
+  }
+  function drawWalkers(svg, v, usual) {
+    const G = 72, at = n => 14 + clamp(n / S.goal, 0, 1) * (TW - 34), me = at(v.steps);
+    svg.innerHTML = `<line class="ground" x2="${TW}" y1="${G}" y2="${G}"/><line class="road" x2="${me.toFixed(1)}" y1="${G}" y2="${G}"/>`
+      + `<path class="flag" d="M${TW - 3} ${G}V${G - 48}h-15l4 5.5l-4 5.5h15"/>`
+      + (usual != null ? `<g class="ghost" transform="translate(${at(usual).toFixed(1)} ${G - 1})">${figure(Math.PI / 2)}</g>` : '')
+      + `<g class="me" transform="translate(${me.toFixed(1)} ${G - 1})">${figure(phase)}</g>`;
+  }
+  let walkedAt = null;
+  function walkOn(steps) {                                      // legs move for a moment after each new step
+    if (walkedAt !== null && steps > walkedAt && !reduce && S.look === 'walkers') {
+      walkUntil = performance.now() + 700;
+      if (!walkRaf) { let last = performance.now(); const go = t => {
+        phase += (t - last) / 1000 * 2 * Math.PI; last = t;
+        const g = $('#usualArt .me');
+        if (t > walkUntil && Math.sin(phase) > 0.97) { phase = Math.PI / 2; walkRaf = 0; if (g) g.innerHTML = figure(phase); return; }
+        if (g) g.innerHTML = figure(phase);
+        walkRaf = requestAnimationFrame(go);
+      }; walkRaf = requestAnimationFrame(go); }
+    }
+    walkedAt = steps;
+  }
+  function drawArt(v, usual) {
+    const svg = $('#usualArt'), look = S.look;
+    app.dataset.look = look;
+    svg.setAttribute('viewBox', `0 0 ${TW} ${look === 'walkers' ? 78 : 96}`);
+    if (look === 'ridge') drawRidge(svg, v);
+    else if (look === 'climb') drawClimb(svg, v, usual);
+    else if (look === 'walkers') { drawWalkers(svg, v, usual); walkOn(v.steps); }
+    else svg.innerHTML = '';
+  }
+  function usualText(steps, usual) {
+    const u = S.usual, name = 'usual ' + u.name, end = u.curve[96];
+    if (usual < 150 && steps < 150) return `Your ${name} ends near <b>${fmt(Math.round(end / 100) * 100)}</b>`;
+    const d = Math.round(steps - usual);
+    if (Math.abs(d) < Math.max(50, usual * 0.03)) return `Level with your ${name}`;
+    return `<b>${fmt(Math.abs(d))}</b> ${d > 0 ? 'ahead of' : 'behind'} your ${name}`;
+  }
+  function renderUsual() {
+    const v = viewed(), u = v.today ? usualAt(nowMin()) : null;
+    drawArt(v, u);
+    const at = u == null ? 0 : u / S.goal, show = at > 0.02 && at < 0.98;     // on the top it would cover the goal mark
+    for (const [el, c] of [[$('#usualNotch'), 150], [$('#wUsual'), 50]]) {
+      if (!el) continue;
+      el.style.display = show ? '' : 'none';
+      el.setAttribute('transform', `rotate(${(at * 360).toFixed(1)} ${c} ${c})`);
+    }
+    $('#usualLine').innerHTML = u == null ? '' : usualText(v.steps, u);
+    renderNudge();
+  }
+  setInterval(() => { if (!document.hidden && S.usual) renderUsual(); }, 60000);
+
+  // ---------- Evening nudge ----------
+  const hourText = h => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+  function nudgeUi() {
+    $('#nudgeRow').hidden = !S.nudge;
+    $('#nudgeVal').textContent = hourText(S.nudgeHour);
+    $('#nudgeHint').textContent = S.nudge && !S.notifOk ? "Notifications are off for Stride in your phone's settings"
+      : 'One notification, only when a short walk finishes your goal';
+  }
+  function setNudgeHour(h) {
+    S.nudgeHour = clamp(h, 17, 21);
+    if (DEVICE) A.setNudgeHour(S.nudgeHour);
+    nudgeUi(); renderNudge();
+  }
+  $('#nMinus').addEventListener('click', () => setNudgeHour(S.nudgeHour - 1));
+  $('#nPlus').addEventListener('click', () => setNudgeHour(S.nudgeHour + 1));
+  /** Laptop preview only: what the phone would do at this step count and time (the rules are in Nudge.java). */
+  function renderNudge() {
+    const card = $('#nudgeCard'); if (!card) return;
+    const left = S.goal - S.steps, m = nowMin();
+    const why = !S.nudge ? 'Off. Turn it on in Settings, under Goal and body.'
+      : left <= 0 ? 'Quiet: goal reached.'
+      : m < S.nudgeHour * 60 ? `Quiet until ${hourText(S.nudgeHour)}.`
+      : m > 22 * 60 ? 'Quiet: too late in the evening.'
+      : left > 1500 ? `Quiet: ${fmt(left)} left is more than a short walk.` : '';
+    card.classList.toggle('off', !!why);
+    $('#ngWhy').textContent = why || 'Sent once, then quiet until tomorrow.';
+    if (why) return;
+    const min = Math.max(1, Math.round(left / 105));
+    $('#ngTitle').textContent = `${fmt(left)} ${left === 1 ? 'step' : 'steps'} left`;
+    $('#ngText').textContent = `About ${min} ${min === 1 ? 'minute' : 'minutes'} of walking`;
+  }
+
   // ---------- Feedback ----------
   let toastT = 0;
   function toast(text) {
@@ -158,6 +291,7 @@
     app.classList.toggle('done', s >= S.goal);
     setRingTarget(pc);
     checkHits(silent);
+    renderUsual();
     renderHours();
     renderWidgets();
     renderNotif();
@@ -330,16 +464,19 @@
     const w = HOUR_SHAPE.map((x, i) => x * (0.5 + ((k * 7 + i * 13) % 10) / 10)), sum = w.reduce((a, b) => a + b, 0);
     return w.map(x => Math.round(total * x / sum));
   }
+  /** Steps in each of the 24 hours of the day on screen. */
+  function hoursOf(v) {
+    let hrs = v.today ? S.hours : hoursFor(v.date);
+    if (v.today && (!hrs || !DEVICE)) {          // laptop preview: spread today's steps over a made-up day
+      const h = nowMin() / 60, w = HOUR_SHAPE.map((x, i) => (x + 0.01) * (0.4 + ((i * 7 + 4) % 10) / 8) * clamp(h - i, 0, 1)), sum = w.reduce((a, b) => a + b, 0) || 1;
+      hrs = w.map(x => Math.round(S.steps * x / sum));
+    }
+    return hrs && hrs.length === 24 ? hrs : new Array(24).fill(0);
+  }
   function renderHours() {
     const el = $('#hours'); if (!el) return;
     const v = viewed();
-    let hrs = v.today ? S.hours : hoursFor(v.date);
-    const nowH = v.today ? new Date().getHours() : -1;
-    if (v.today && (!hrs || !DEVICE)) {          // laptop preview: spread today's steps over a typical day
-      const w = HOUR_SHAPE.map((x, i) => (i <= nowH ? x : 0)), sum = w.reduce((a, b) => a + b, 0) || 1;
-      hrs = w.map(x => Math.round(S.steps * x / sum));
-    }
-    if (!hrs || hrs.length !== 24) hrs = new Array(24).fill(0);
+    const hrs = hoursOf(v), nowH = v.today ? Math.floor(nowMin() / 60) : -1;
     const max = Math.max(1, ...hrs);
     if (el.children.length !== hrs.length) el.innerHTML = '<i></i>'.repeat(hrs.length);
     [...el.children].forEach((b, i) => {
@@ -531,6 +668,8 @@
     if (key === 'live') { renderWidgets(); renderNotif(); }
     if (DEVICE && key === 'live') A.setLive(on);
     if (DEVICE && key === 'amoled') A.setAmoled(on);
+    if (DEVICE && key === 'nudge') A.setNudge(on);
+    if (key === 'nudge') { nudgeUi(); renderNudge(); }
     if (DEVICE && key === 'haptics') A.setHaptics(on);
     if (DEVICE && key === 'boost') A.setBoost(on);
     if (DEVICE && key === 'share') A.setShare(on);
@@ -635,6 +774,16 @@
   try { savedAccent = localStorage.getItem('stride-accent'); } catch (e) { /* storage blocked */ }
   setAccent(DS ? DS.accent : /^#[0-9a-f]{6}$/i.test(savedAccent || '') ? savedAccent : '#DC143C');
 
+  const LOOKS = { ridge: 'Today by hour in front of your usual day', walkers: 'You and your usual self on the way to your goal',
+    climb: 'Steps adding up against your usual day', none: 'Only the line of text' };
+  function setLook(v, save = true) {
+    S.look = v; setSeg('look', v);
+    $('#lookHint').textContent = LOOKS[v];
+    if (save) { try { localStorage.setItem('stride-look', v); } catch (e) { /* storage blocked */ } renderUsual(); }
+  }
+  let savedLook = null;
+  try { savedLook = localStorage.getItem('stride-look'); } catch (e) { /* storage blocked */ }
+  setLook(LOOKS[savedLook] ? savedLook : 'ridge', false);
   try { if (localStorage.getItem('stride-ruler-sound') === '0') setSwitch('rulerSound', false); } catch (e) { /* storage blocked */ }
 
   // ---------- Panel (laptop preview only) ----------
@@ -653,11 +802,24 @@
   $('#goalBtn').addEventListener('click', () => { if (S.steps + pending < S.goal) walk(S.goal - S.steps - pending + 12); });
   const slider = $('#stepSlider');
   slider.addEventListener('input', () => { pending = 0; S.steps = Number(slider.value); fillRange(slider); render(); });
+  // a made-up usual day: the median same weekday of the fake history, spread over a typical day
+  function fakeUsual() {
+    const same = S.history.filter(x => x.date.getDay() === S.day.getDay()).map(x => x.steps).sort((a, b) => a - b);
+    const total = same.length ? same[same.length >> 1] : 7000, sum = HOUR_SHAPE.reduce((a, b) => a + b, 0), curve = [0];
+    for (let i = 0; i < 96; i++) curve.push(curve[i] + total * HOUR_SHAPE[i >> 2] / sum / 4);
+    S.usual = { name: DAYF[S.day.getDay()], days: same.length, curve };
+  }
+  fakeUsual();
+  const clk = $('#clockSlider');
+  const setClock = m => { S.clock = m; clk.value = m; fillRange(clk); $('#clockVal').textContent = `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`; };
+  setClock(17 * 60 + 30);
+  clk.addEventListener('input', () => { setClock(Number(clk.value)); clock(); render(true); });
   $('#nextDay').addEventListener('click', () => {
     S.history.push({ date: S.day, steps: S.steps });
     if (S.history.length > 60) S.history.shift();
     const d = new Date(S.day); d.setDate(d.getDate() + 1);
     S.day = d; S.steps = 0; pending = 0; S.hit.clear(); rSel = null; pos = 0;
+    fakeUsual();
     render(true);
     if (S.view === 'history') renderHistory(true);
     toast('New day, counter reset at midnight');
@@ -670,6 +832,7 @@
     const b = e.target.closest('button'); if (!b) return;
     const g = seg.dataset.group, v = b.dataset.val;
     setSeg(g, v);
+    if (g === 'look') setLook(v);
     if (g === 'theme') setSwitch('amoled', v === 'amoled');
     if (g === 'wstyle' && home) home.className = home.className.replace(/\bws-\w+/, 'ws-' + v);
     if (g === 'wall' && home) home.className = home.className.replace(/\bwp-\w+/, 'wp-' + v);
@@ -738,8 +901,8 @@
 
   // ---------- Clock + scale phones to the window ----------
   function clock() {
-    const n = new Date();
-    $$('.sb-time').forEach(e => { e.textContent = `${n.getHours()}:${String(n.getMinutes()).padStart(2, '0')}`; });
+    const n = nowMin();                             // follows the panel's time slider
+    $$('.sb-time').forEach(e => { e.textContent = `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; });
   }
   function fit() {
     const s = innerWidth < 900 ? Math.min(1, (innerWidth - 32) / 390) : clamp((innerHeight - 90) / 844, 0.6, 1);
@@ -823,7 +986,7 @@
     goalRange.value = S.goal; $('#goalVal').textContent = fmt(S.goal); fillRange(goalRange);
     $('#heightVal').textContent = S.height + ' cm';
     $('#strideHint').textContent = `Stride ${Math.round(S.height * 0.415)} cm`;
-    for (const k of ['amoled', 'haptics', 'boost', 'share', 'walklog']) $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(S[k])));
+    for (const k of ['amoled', 'haptics', 'boost', 'share', 'walklog', 'nudge']) $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(S[k])));
     app.classList.toggle('amoled', S.amoled); setSeg('theme', S.amoled ? 'amoled' : 'obsidian');
     setSeg('wstyle', DS.wstyle);
     $('#noticeBtn').addEventListener('click', () => A.requestPermission());
@@ -836,7 +999,9 @@
       if (st.today !== isoDay(S.day)) { loadDevice(st); S.hit.clear(); rSel = null; pos = 0; pos = 0; tapeKey = ''; hourCache.clear(); render(true); if (S.view === 'history') renderHistory(true); return; }
       S.hours = st.hours;
       S.history = loadHistory(st);
-      for (const k of ['boost', 'share']) { S[k] = st[k]; $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(st[k]))); }
+      S.usual = st.usual || null; S.notifOk = st.notifOk !== false;
+      nudgeUi(); renderUsual();
+      for (const k of ['boost', 'share', 'nudge']) { S[k] = st[k]; $$(`.switch[data-key=${k}]`).forEach(sw => sw.setAttribute('aria-checked', String(st[k]))); }
       stepTo(st.steps);
       renderHours();
     };
@@ -926,6 +1091,7 @@
   window.onSteps = n => stepTo(Number(n));
 
   // ---------- Boot ----------
+  nudgeUi();
   render(true);
   splash(() => { S.steps = START_STEPS; checkHits(true); render(true); });
 })();

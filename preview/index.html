@@ -47,11 +47,17 @@
                   <circle class="arc" id="arc" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
                   <circle class="arc lap" id="arc2" cx="150" cy="150" r="128" fill="none" stroke-width="10" stroke-linecap="round" transform="rotate(-90 150 150)"/>
                   <line class="goal-notch" x1="150" y1="14" x2="150" y2="30"/>
+                  <line class="usual-notch" id="usualNotch" x1="150" y1="13" x2="150" y2="31"/>
                 </svg>
                 <div class="ring-center">
                   <div class="big roll" id="stepCount"></div>
                   <div class="sub">of <b id="goalLabel"></b> steps<span class="pct" id="pctLabel"></span></div>
                 </div>
+              </div>
+              <div class="usual-box">
+                <svg class="usual-art" id="usualArt" aria-hidden="true"></svg>
+                <div class="hours-x art-x"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+                <p class="usual" id="usualLine"></p>
               </div>
               <div class="source" id="sourceLine"></div>
               <div class="stats">
@@ -59,7 +65,7 @@
                 <div><span class="v roll" id="kcalV"></span><span class="u">kcal</span></div>
                 <div><span class="v roll" id="minV"></span><span class="u">active min</span></div>
               </div>
-              <section class="block">
+              <section class="block" id="hourBlock">
                 <div class="block-head"><h2>By hour</h2><span class="note" id="hoursNote"></span></div>
                 <div class="hours" id="hours"></div>
                 <div class="hours-x"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
@@ -103,6 +109,14 @@
                   <div><div class="lbl">Height</div><div class="hint" id="strideHint">Stride 73 cm</div></div>
                   <div class="stepper"><button id="hMinus" aria-label="Shorter">−</button><span class="val" id="heightVal">175 cm</span><button id="hPlus" aria-label="Taller">+</button></div>
                 </div>
+                <div class="row">
+                  <div><div class="lbl">Evening nudge</div><div class="hint" id="nudgeHint"></div></div>
+                  <button class="switch" role="switch" data-key="nudge" aria-checked="false" aria-label="Evening nudge"></button>
+                </div>
+                <div class="row" id="nudgeRow" hidden>
+                  <div><div class="lbl">Start looking at</div><div class="hint">Until 9:30 pm, once a day at most</div></div>
+                  <div class="stepper"><button id="nMinus" aria-label="Earlier">−</button><span class="val" id="nudgeVal">7 pm</span><button id="nPlus" aria-label="Later">+</button></div>
+                </div>
               </div>
               <h2 class="sec">Appearance</h2>
               <div class="card group">
@@ -129,6 +143,15 @@
                     <button data-val="amoled">AMOLED</button>
                     <button data-val="frosted">Frosted</button>
                     <button data-val="you">Wallpaper</button>
+                  </div>
+                </div>
+                <div class="row col">
+                  <div><div class="lbl">Under the ring</div><div class="hint" id="lookHint"></div></div>
+                  <div class="pseg four" data-group="look">
+                    <button class="on" data-val="ridge">Ridge</button>
+                    <button data-val="walkers">Walkers</button>
+                    <button data-val="climb">Climb</button>
+                    <button data-val="none">Text only</button>
                   </div>
                 </div>
               </div>
@@ -244,6 +267,7 @@
               <svg viewBox="0 0 100 100"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="wg1"/><stop offset="1" class="wg2"/></linearGradient></defs>
                 <circle cx="50" cy="50" r="42" fill="none" class="w-track" stroke-width="2.5"/>
                 <circle cx="50" cy="50" r="42" fill="none" class="w-arc" stroke="url(#wg)" stroke-width="2.5" stroke-linecap="round" transform="rotate(-90 50 50)"/>
+                <line class="w-usual" id="wUsual" x1="50" y1="4.5" x2="50" y2="11.5"/>
                 <circle class="w-tip" data-r="42" r="2.6"/></svg>
               <div class="wr-center"><div class="w-label">Steps</div><div class="wr-n" data-w="steps"></div><div class="w-sub" data-w="pct"></div></div>
             </button>
@@ -289,6 +313,15 @@
       <div><div class="pt">Stride</div><div class="ps">Design preview</div></div>
     </div>
     <section>
+      <div class="plabel">Under the ring</div>
+      <div class="pseg four" data-group="look">
+        <button class="on" data-val="ridge">Ridge</button>
+        <button data-val="walkers">Walkers</button>
+        <button data-val="climb">Climb</button>
+        <button data-val="none">Text only</button>
+      </div>
+    </section>
+    <section>
       <div class="plabel">Simulate walking</div>
       <div class="prow">
         <button class="btn primary" id="walkBtn">Walk 50 steps</button>
@@ -301,6 +334,10 @@
       <div class="slider-row">
         <input type="range" id="stepSlider" min="0" max="16000" step="10" value="0" aria-label="Steps today">
         <span id="sliderVal">0</span>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="clockSlider" min="0" max="1439" step="5" value="0" aria-label="Time of day">
+        <span id="clockVal"></span>
       </div>
       <div class="prow">
         <button class="btn ghost" id="nextDay">Next day →</button>
@@ -342,6 +379,18 @@
         </div>
       </div>
       <div class="notif-off">Live widget is off. Widgets refresh every 15 minutes, no notification.</div>
+    </section>
+    <section>
+      <div class="plabel">Evening nudge</div>
+      <div class="notif nudge" id="nudgeCard">
+        <svg class="n-ico"><use href="#strideIcon"/></svg>
+        <div class="n-body">
+          <div class="n-top"><b>Stride</b> · now</div>
+          <div class="n-text" id="ngTitle"></div>
+          <div class="n-sub" id="ngText"></div>
+        </div>
+      </div>
+      <p class="note" id="ngWhy"></p>
     </section>
     <section>
       <button class="btn ghost wide" id="replay">Replay splash screen</button>

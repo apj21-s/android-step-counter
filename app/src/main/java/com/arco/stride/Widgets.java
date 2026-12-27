@@ -97,6 +97,7 @@ public final class Widgets {
         float S = Math.min(W, H), k = clamp(S / (150 * d), 0.8f, 1.35f);
         float cx = W / 2f, cy = H / 2f, r = S * 0.38f;
         ring(cv, cx, cy, r, 3.4f * d, pc, p, d);
+        usualNotch(c, cv, cx, cy, r, p, d);
         cv.drawText("Steps", cx, cy - 20 * k * d, text(c, "Inter-500", 11f * k * d, p[FG2], Paint.Align.CENTER, 0));
         Paint n = text(c, "SpaceGrotesk-400", 30 * k * d, p[FG], Paint.Align.CENTER, -0.035f);
         fit(n, fmt(s), r * 1.55f);
@@ -217,6 +218,23 @@ public final class Widgets {
         cv.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -90, 360 * pc, false, a);
         double ang = Math.toRadians(-90 + 360 * pc);
         tip(cv, cx + r * (float) Math.cos(ang), cy + r * (float) Math.sin(ang), d, p[A2]);
+    }
+
+    /** Where you usually are by now, as a short mark across the ring. Left out where it would sit on the top (0% or 100%). */
+    private static void usualNotch(Context c, Canvas cv, float cx, float cy, float r, int[] p, float d) {
+        Usual u = Usual.get(c);
+        if (u == null) return;
+        java.time.LocalTime t = java.time.LocalTime.now();
+        float at = u.at(t.getHour() * 60 + t.getMinute()) / (float) StepStore.goal(c);
+        if (at < 0.02f || at > 0.98f) return;
+        double a = Math.toRadians(-90 + 360 * at);
+        float cos = (float) Math.cos(a), sin = (float) Math.sin(a), in = r - 5 * d, out = r + 5 * d;
+        Paint n = new Paint(Paint.ANTI_ALIAS_FLAG);
+        n.setStyle(Paint.Style.STROKE);
+        n.setStrokeCap(Paint.Cap.ROUND);
+        n.setStrokeWidth(1.8f * d);
+        n.setColor(p[FG]);
+        cv.drawLine(cx + in * cos, cy + in * sin, cx + out * cos, cy + out * sin, n);
     }
 
     private static void line(Canvas cv, float x0, float x1, float y, float h, float pc, int track, int[] p, float d) {

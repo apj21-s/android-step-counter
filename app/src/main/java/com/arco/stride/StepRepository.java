@@ -362,6 +362,16 @@ public final class StepRepository extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Steps in each local quarter hour (96 values) of every day with data in [from, to). */
+    synchronized Map<LocalDate, long[]> quarters(LocalDate from, LocalDate to, ZoneId zone) {
+        Map<LocalDate, long[]> out = new HashMap<>();
+        for (Map.Entry<Long, Long> e : values(getReadableDatabase(), midnight(from, zone), midnight(to, zone)).entrySet()) {
+            java.time.ZonedDateTime t = Instant.ofEpochMilli(e.getKey()).atZone(zone);
+            out.computeIfAbsent(t.toLocalDate(), k -> new long[96])[(t.getHour() * 60 + t.getMinute()) / 15] += e.getValue();
+        }
+        return out;
+    }
+
     /** Steps per source today, for the debug line. */
     synchronized Map<String, Long> sources(String date) {
         Map<String, Long> out = new LinkedHashMap<>();

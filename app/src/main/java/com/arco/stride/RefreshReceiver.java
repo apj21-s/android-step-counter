@@ -17,6 +17,7 @@ public class RefreshReceiver extends BroadcastReceiver {
             });
         } else if (Intent.ACTION_TIMEZONE_CHANGED.equals(a) || Intent.ACTION_TIME_CHANGED.equals(a)) {
             StepSyncJob.scheduleMidnight(c);       // "midnight" moved
+            Nudge.reschedule(c);
             Widgets.updateAll(c);
         }
     }

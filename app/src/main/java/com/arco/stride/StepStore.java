@@ -87,6 +87,11 @@ public final class StepStore {
             JSONArray hours = new JSONArray();
             for (long h : repo.hours(today, zone)) hours.put(h);
             o.put("hours", hours);
+            Usual u = Usual.get(c);
+            if (u != null) o.put("usual", new JSONObject().put("name", u.name).put("days", u.days).put("curve", new JSONArray(u.curve)));
+            o.put("nudge", Nudge.on(c));
+            o.put("nudgeHour", Nudge.hour(c));
+            o.put("notifOk", c.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());
 
             StringBuilder dbg = new StringBuilder("Today:");
             for (Map.Entry<String, Long> e : repo.sources(today.toString()).entrySet()) dbg.append(' ').append(e.getKey()).append(' ').append(e.getValue());
